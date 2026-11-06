@@ -1,0 +1,10 @@
+{
+  "name": "huntcraft",
+  "version": "1.3.1",
+  "author": "DaggerHashimoto",
+  "description": "An in-game Auto Combat window: choose skills (priority or sequence), how to hunt (roam the whole map, or hold position), which monsters to hunt on each map, and recovery (heal key, low SP, critical-HP stop, teleport with the skill, an Infinite Flywing or Fly Wings it finds by itself). Save & Start from the game; settings are kept per character. Monsters you did not pick are left alone, roaming and stepping back use the server's pathfinding, and a skill counts only when the game confirms it. Built and tested first with the Thief family. No GM rights needed.",
+  "requires": {
+    "app": ">=1.7.9",
+    "era": "any"
+  }
+}

@@ -1,0 +1,755 @@
+// Huntcraft v1.3.1: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.3.1.js';
+
+const SUPPORT_URL = 'https://buymeacoffee.com/miisteryap';
+// Size choices, like Item Collection: the window in pixels and the text as a factor. Kept per browser.
+export const SIZES = {
+	window: { small: [560, 500], normal: [640, 560], large: [760, 640], largest: [900, 740] },
+	text: { small: 0.9, normal: 1, large: 1.15, largest: 1.3 },
+};
+const SIZE_NAMES = { small: 'Small', normal: 'Normal', large: 'Large', largest: 'Largest' };
+const SIZE_KEY = 'ui-size-v1';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const THIEF = /^(TF|AS|ASC|RG|ST|GC|SC|ABC|SHC)_/;
+
+// Suggested starter rotation for the Thief family, strongest first; only skills the character has are used.
+const THIEF_BUFFS = ['AS_ENCHANTPOISON', 'ASC_EDP', 'AS_POISONREACT'];
+const THIEF_ATTACKS = ['ASC_BREAKER', 'GC_CROSSIMPACT', 'SHC_SAVAGE_IMPACT', 'ABC_UNLUCKY_RUSH', 'AS_SONICBLOW', 'GC_ROLLINGCUTTER',
+	'GC_CROSSRIPPERSLASHER', 'SC_TRIANGLESHOT', 'SC_FATALMENACE', 'RG_BACKSTAP', 'AC_DOUBLE', 'TF_POISON'];
+
+// Restyles the frame the client draws around the window (same shadow root), like Item Collection.
+const FRAME_STYLE = `
+.frame { background: #dfe6fa; border: 1px solid #7f97d8; border-radius: 12px; box-shadow: 0 10px 34px rgba(36, 44, 96, .45); }
+.title { height: 30px; padding: 0 8px 0 14px; border: 0; color: #fff; font-size: 13px; letter-spacing: .3px; text-shadow: 0 1px 2px rgba(30, 40, 110, .7);
+	background: linear-gradient(90deg, #4f74d6, #7b9cec 55%, #b7a4ec); }
+.close { width: 18px; height: 18px; border: 1px solid rgba(255, 255, 255, .8); border-radius: 50%; background: rgba(255, 255, 255, .22); color: #fff;
+	line-height: 15px; transition: transform .14s ease, background .14s ease; }
+.close:hover { background: #ef7f8f; transform: scale(1.12); }
+.close:active { transform: scale(.92); }
+.body { overflow: hidden; }
+:host { width: min(var(--hc-w, 640px), calc(100vw - 8px)) !important; height: min(var(--hc-h, 560px), calc(100vh - 8px)) !important; }
+`;
+
+const CSS = `
+* { box-sizing: border-box; }
+.root { --ink: #47476b; --soft: #7d7fa3; --blue: #4f7fe0; --blue-deep: #3559bd; --gold: #eeb044; --line: rgba(120, 138, 205, .35); --cream: rgba(255, 253, 246, .86);
+	position: relative; display: flex; flex-direction: column; gap: 8px; height: 100%; padding: 8px 10px; color: var(--ink); overflow: hidden;
+	font: 12px/1.35 "Segoe UI", Tahoma, Verdana, sans-serif; font-size: 12px;
+	background: radial-gradient(ellipse 240px 70px at 14% 92%, rgba(255, 255, 255, .85), transparent), radial-gradient(ellipse 300px 90px at 84% 8%, rgba(255, 255, 255, .7), transparent),
+		radial-gradient(ellipse 200px 60px at 62% 58%, rgba(255, 255, 255, .45), transparent), linear-gradient(160deg, #c9d6f8 0%, #dfd8f6 42%, #f5dfe9 76%, #fdeedd 100%); }
+button { font: inherit; color: inherit; }
+.glass { background: var(--cream); border: 1px solid rgba(255, 255, 255, .95); border-radius: 12px; box-shadow: 0 2px 10px rgba(80, 90, 160, .16); }
+.head { display: flex; align-items: center; gap: 10px; padding: 6px 12px; }
+.head img { width: 26px; height: 26px; image-rendering: pixelated; }
+.head .name { font-weight: 700; color: var(--blue-deep); font-size: 13px; }
+.head .live { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%; }
+.main { flex: 1; display: flex; gap: 8px; min-height: 0; }
+.rail { width: calc(104px * var(--ts, 1)); display: flex; flex-direction: column; gap: 5px; flex: none; }
+.rail hr { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--line); }
+.nav { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; padding: 7px 6px; border: 1px solid rgba(255, 255, 255, .95); border-radius: 13px;
+	background: rgba(255, 255, 255, .78); cursor: pointer; font-weight: 600; transition: transform .14s ease, box-shadow .14s ease, background .14s ease, color .14s ease; }
+.nav:hover { transform: translateX(2px); box-shadow: 0 3px 9px rgba(79, 110, 200, .3); }
+.nav:not(.on):hover { background: #fff; }
+.nav:active { transform: scale(.96); }
+.nav.on { color: #fff; border-color: rgba(255, 255, 255, .6); background: linear-gradient(#6d97ee, var(--blue-deep)); box-shadow: 0 2px 8px rgba(53, 89, 189, .45), inset 0 1px 0 rgba(255, 255, 255, .45); }
+.rail .info { color: var(--soft); font-size: 10px; line-height: 1.4; padding: 0 4px; }
+.panes { flex: 1; min-width: 0; display: flex; }
+.pane { flex: 1; min-width: 0; overflow: auto; padding: 8px 12px; display: none; scrollbar-width: thin; scrollbar-color: #a9b8e6 transparent; }
+.pane.on { display: block; animation: fade .2s ease; }
+@keyframes fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+h4 { margin: 10px 0 5px; font-size: 12px; color: var(--blue-deep); display: flex; align-items: center; gap: 6px; }
+h4::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+h4:first-child { margin-top: 2px; }
+label { cursor: pointer; }
+.row { display: flex; align-items: center; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
+.muted { color: var(--soft); font-size: 11px; }
+.warn { color: #c0563a; font-size: 11px; }
+.ok { color: #2f8a55; font-size: 11px; }
+input[type=number] { width: 54px; }
+input[type=text], input[type=number], select { font: inherit; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 2px 7px; background: #fff; outline: 0; transition: border-color .15s ease, box-shadow .15s ease; }
+input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(79, 127, 224, .2); }
+input[type=checkbox], input[type=radio] { accent-color: var(--blue-deep); }
+button.b { padding: 3px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; transition: transform .14s ease, box-shadow .14s ease, background .14s ease; }
+button.b:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(79, 110, 200, .25); }
+button.b:active:not(:disabled) { transform: scale(.95); }
+button.b.primary { color: #fff; font-weight: 700; border-color: rgba(255, 255, 255, .6); background: linear-gradient(#6d97ee, var(--blue-deep)); box-shadow: 0 2px 8px rgba(53, 89, 189, .4), inset 0 1px 0 rgba(255, 255, 255, .45); }
+button.b.gold { color: #5a3d06; font-weight: 700; border-color: #e3b45a; background: linear-gradient(#ffe7a8, var(--gold)); }
+button.b.danger { color: #9b2f3f; border-color: rgba(239, 127, 143, .6); }
+button.b.danger:hover:not(:disabled) { background: #fde8eb; }
+button.b:disabled { opacity: .45; cursor: default; }
+table { width: 100%; border-collapse: separate; border-spacing: 0 4px; }
+td, th { padding: 3px 2px; text-align: left; font-size: 11px; vertical-align: middle; }
+th { color: var(--soft); font-weight: 600; }
+tr.sk td { background: #fff; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+tr.sk td:first-child { border-left: 1px solid var(--line); border-radius: 10px 0 0 10px; }
+tr.sk td:last-child { border-right: 1px solid var(--line); border-radius: 0 10px 10px 0; }
+td.n { width: 18px; }
+td.name b { color: var(--ink); }
+td.name .k { display: inline-block; min-width: 18px; padding: 0 4px; border-radius: 7px; background: linear-gradient(#6d97ee, var(--blue-deep)); color: #fff; font-size: 10px; font-weight: 700; text-align: center; margin-right: 4px; }
+td.name .k.srv { background: linear-gradient(#ffe7a8, var(--gold)); color: #5a3d06; }
+.mini { width: 18px; height: 18px; border: 1px solid var(--line); background: #fff; border-radius: 50%; cursor: pointer; font-size: 9px; padding: 0; color: var(--blue-deep); transition: transform .12s ease, background .12s ease; }
+.mini:hover { transform: scale(1.12); background: #e8effd; }
+.mini.x:hover { background: #ef7f8f; color: #fff; }
+.mobs { max-height: 220px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px; padding: 2px; scrollbar-width: thin; }
+.mobs label { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; transition: box-shadow .14s ease; }
+.mobs label:hover { box-shadow: 0 3px 8px rgba(79, 110, 200, .25); }
+.mobs label:has(input:checked) { border-color: var(--blue); background: #e8effd; }
+.mobs .lv { color: var(--soft); width: 38px; flex: none; }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.card { padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; transition: box-shadow .14s ease, transform .14s ease; }
+.card:hover { transform: translateY(-1px); box-shadow: 0 3px 9px rgba(79, 110, 200, .25); }
+.card:has(input:checked) { border-color: var(--blue); background: #e8effd; box-shadow: 0 0 0 2px rgba(79, 127, 224, .25); }
+.card b { display: block; color: var(--blue-deep); }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chip { padding: 2px 9px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 11px; }
+.chip.yes { border-color: rgba(47, 138, 85, .45); background: #e6f6ec; color: #2f6b47; }
+.chip.no { color: #a5a7c2; }
+.ic { width: 24px; height: 24px; flex: none; image-rendering: pixelated; border-radius: 6px; background: linear-gradient(#eef2fc, #dfe6fa); border: 1px solid var(--line); vertical-align: middle; object-fit: contain; }
+.ic.big { width: 28px; height: 28px; }
+.sst { display: block; font-size: 10px; }
+.sst.ok { color: #2f8a55; }
+.sst.bad { color: #c0563a; }
+td.name .nm { display: flex; align-items: center; gap: 7px; }
+td.name { min-width: 135px; }
+td.name .muted, td.name .warn { font-size: 10px; }
+tr.sk select { max-width: 92px; padding: 2px 4px; }
+tr.sk input[type=number] { width: 40px; padding: 2px 4px; }
+tr.sk td:last-child { white-space: nowrap; width: 60px; padding-right: 6px; }
+.skgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; }
+.skchip { display: flex; align-items: center; gap: 7px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; text-align: left; transition: transform .14s ease, box-shadow .14s ease; }
+.skchip:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(79, 110, 200, .25); border-color: var(--blue); }
+.skchip:disabled { opacity: .5; cursor: help; }
+.skchip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skchip small { display: block; color: var(--soft); font-size: 10px; }
+.coffee { flex: none; padding: 0 10px; line-height: 18px; border: 1px solid rgba(214, 160, 70, .6); border-radius: 11px; font-size: 11px; color: #8a5a12; background: linear-gradient(#fff6df, #fbe6bb); cursor: pointer; transition: transform .13s ease, box-shadow .13s ease, filter .13s ease; }
+.coffee:hover { transform: translateY(-1px); filter: brightness(1.04); box-shadow: 0 3px 8px rgba(190, 130, 40, .35); }
+.coffee:active { transform: scale(.96); }
+.pills { display: flex; gap: 5px; flex-wrap: wrap; }
+.pill { padding: 3px 11px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; transition: transform .14s ease, box-shadow .14s ease; }
+.pill:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(79, 110, 200, .25); }
+.pill.on { color: var(--blue-deep); font-weight: 600; border-color: var(--blue); background: #e8effd; }
+.foot { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
+.foot .st { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #b8bdd8; margin-right: 6px; vertical-align: middle; }
+.dot.on { background: #4cc77f; box-shadow: 0 0 6px #4cc77f; }
+`;
+
+const HUD_CSS = `
+:host { position: fixed; z-index: 8990; font: 11px "Segoe UI", Tahoma, sans-serif; }
+.hud { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border: 1px solid rgba(255, 255, 255, .95); border-radius: 14px; color: #47476b; min-width: 170px; max-width: 300px;
+	background: linear-gradient(160deg, rgba(201, 214, 248, .96), rgba(245, 223, 233, .96)); box-shadow: 0 4px 14px rgba(36, 44, 96, .35); }
+.grip { width: 24px; height: 24px; background: no-repeat center/100% 100%; image-rendering: pixelated; cursor: grab; flex: none; }
+.txt { flex: 1; min-width: 0; line-height: 1.2; }
+.txt b { display: block; font-size: 11px; color: #3559bd; }
+.txt span { display: block; font-size: 10px; color: #7d7fa3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button { font: 700 11px "Segoe UI", Tahoma, sans-serif; border: 1px solid rgba(255, 255, 255, .6); border-radius: 11px; color: #fff; padding: 3px 10px; cursor: pointer; flex: none;
+	background: linear-gradient(#6d97ee, #3559bd); box-shadow: 0 2px 6px rgba(53, 89, 189, .4); transition: transform .12s ease; }
+button:hover { transform: translateY(-1px); }
+button:active { transform: scale(.95); }
+button.stop { background: linear-gradient(#f59aa7, #d9566a); box-shadow: 0 2px 6px rgba(217, 86, 106, .4); }
+button.gear { padding: 3px 7px; color: #3559bd; background: #fff; border-color: rgba(120, 138, 205, .35); box-shadow: none; font-weight: 400; }
+`;
+
+export function createUI(api, engine, { catalog, pictures, onResetBadge = () => {}, log = () => {} }) {
+	const byAegis = new Map(Object.entries(catalog).map(([id, c]) => [c.a, Number(id)]));
+	let charId = 0, charName = '';
+	let draft = defaultProfile();
+	let learned = null; // Map id -> lv
+	let mapList = null; // { map, list }
+	let dirty = false;
+	let tab = 'combat';
+
+	// ---------------------------------------------------------------- storage
+	const profileKey = (id) => `profile-v1:${id}`;
+	const indexKey = 'profiles-index-v1';
+	const readIndex = () => { try { const v = api.preferences.get(indexKey, {}); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+	function loadProfile() {
+		try { draft = normalizeProfile(api.preferences.get(profileKey(charId), null)); } catch { draft = defaultProfile(); }
+		dirty = false;
+	}
+	function saveProfile() {
+		draft = normalizeProfile(draft);
+		draft.savedAt = Date.now();
+		try {
+			api.preferences.set(profileKey(charId), draft);
+			const idx = readIndex();
+			idx[charId] = { name: charName, savedAt: draft.savedAt };
+			api.preferences.set(indexKey, idx);
+			dirty = false;
+			renderTab();
+			flash('Saved');
+			return true;
+		} catch (err) {
+			flash('Could not save: ' + (err?.message || err));
+			return false;
+		}
+	}
+
+	// ---------------------------------------------------------------- window
+	// A new id (v1.0 remembered a narrower size), sized for the rail layout.
+	const win = api.ui.window({ id: 'huntcraft-v12', title: 'Huntcraft — Auto Combat', width: 640, height: 560, resizable: false });
+	const body = win.body;
+	body.style.padding = '0';
+	const frameRoot = body.getRootNode();
+	if (frameRoot !== document && frameRoot.append) {
+		const style = document.createElement('style');
+		style.textContent = FRAME_STYLE;
+		frameRoot.append(style);
+	}
+	body.innerHTML = `<style>${CSS.replace(/font-size: (\d+)px/g, 'font-size: calc($1px * var(--ts, 1))')}</style>
+	<div class="root">
+		<div class="glass head"><img src="${pictures.rest}" alt=""><span class="name">Huntcraft</span><span class="muted">Auto Combat</span>
+			<span class="live"><span class="dot"></span><span class="headst">Stopped</span></span>
+			<button class="coffee" title="Buy DaggerHashimoto a coffee">\u2615 Support the author</button></div>
+		<div class="main">
+			<div class="rail">
+				<button class="nav on" data-tab="combat">⚔ Combat</button>
+				<button class="nav" data-tab="hunt">🗺 Hunting</button>
+				<button class="nav" data-tab="recovery">❤ Recovery</button>
+				<button class="nav" data-tab="profile">★ Profile</button>
+				<hr>
+				<div class="info">Save &amp; Start begins the hunt where you stand. Stop gives everything back to you.</div>
+			</div>
+			<div class="glass panes">
+				<div class="pane on" data-pane="combat"></div>
+				<div class="pane" data-pane="hunt"></div>
+				<div class="pane" data-pane="recovery"></div>
+				<div class="pane" data-pane="profile"></div>
+			</div>
+		</div>
+		<div class="glass foot"><span class="st"><span class="dot"></span><span class="stt">Stopped</span></span>
+			<button class="b" data-act="save">Save</button><button class="b primary" data-act="savestart">Save &amp; Start</button><button class="b danger" data-act="stop">Stop</button></div>
+	</div>`;
+	const $ = (sel) => body.querySelector(sel);
+	const pane = (name) => body.querySelector(`[data-pane="${name}"]`);
+
+	// ---- sizes
+	let size = { window: 'normal', text: 'normal' };
+	try { const v = api.preferences.get(SIZE_KEY, null); if (v && typeof v === 'object') size = { ...size, ...v }; } catch {}
+	const sizeOf = (key) => (Object.hasOwn(SIZES[key], size[key]) ? size[key] : 'normal');
+	function applySize() {
+		const [w, h] = SIZES.window[sizeOf('window')];
+		frameRoot.host?.style.setProperty('--hc-w', `${w}px`);
+		frameRoot.host?.style.setProperty('--hc-h', `${h}px`);
+		$('.root')?.style.setProperty('--ts', String(SIZES.text[sizeOf('text')]));
+	}
+	applySize();
+
+	// ---- support the author: the app's game window refuses to open pages, so the link is copied there
+	const copyLink = () => copyText(SUPPORT_URL);
+	async function copyText(text) {
+		try { await navigator.clipboard.writeText(text); return true; } catch {}
+		const box = document.createElement('textarea');
+		box.value = text;
+		box.style.cssText = 'position:fixed;left:-999px';
+		document.body.append(box);
+		box.select();
+		let copied = false;
+		try { copied = document.execCommand('copy'); } catch {}
+		box.remove();
+		return copied;
+	}
+	let supportReset = 0;
+	$('.coffee').addEventListener('click', async (event) => {
+		const button = event.currentTarget;
+		let page = null;
+		try { page = window.open(SUPPORT_URL, '_blank'); } catch {}
+		if (page) { page.opener = null; return; }
+		button.textContent = (await copyLink()) ? 'Link copied! Paste it in your browser' : SUPPORT_URL.replace('https://', '');
+		clearTimeout(supportReset);
+		supportReset = setTimeout(() => { button.textContent = '\u2615 Support the author'; }, 6000);
+	});
+
+	// ---- skill icons from the player's own game data (the Skill window's pictures)
+	const icons = new Map();
+	function iconFor(id) {
+		if (!icons.has(id)) {
+			icons.set(id, (async () => {
+				const a = catalog[id]?.a;
+				if (!a || typeof api.screens?.image !== 'function') return null;
+				for (const name of [a.toLowerCase(), a]) {
+					try { const url = await api.screens.image(`item/${name}.bmp`); if (url) return url; } catch {}
+				}
+				return null;
+			})());
+		}
+		return icons.get(id);
+	}
+	function paintIcons(root) {
+		for (const img of root.querySelectorAll('img[data-icon]')) {
+			const id = Number(img.dataset.icon);
+			iconFor(id).then((url) => { if (url && img.isConnected) img.src = url; else if (!url) img.style.visibility = 'hidden'; });
+		}
+	}
+	const icon = (id, big) => `<img class="ic${big ? ' big' : ''}" data-icon="${id}" alt="">`;
+	let flashTimer = 0, flashText = '';
+	function flash(text) { flashText = text; clearTimeout(flashTimer); flashTimer = setTimeout(() => { flashText = ''; renderFoot(engine.view()); }, 2500); renderFoot(engine.view()); }
+
+	body.addEventListener('click', (e) => {
+		const t = e.target.closest('button');
+		if (!t) return;
+		if (t.dataset.tab) { tab = t.dataset.tab; for (const b of body.querySelectorAll('.rail [data-tab]')) b.classList.toggle('on', b === t); for (const p of body.querySelectorAll('.pane')) p.classList.toggle('on', p.dataset.pane === tab); renderTab(); return; }
+		const act = t.dataset.act;
+		if (act) onAction(act, t);
+	});
+	body.addEventListener('change', (e) => onChange(e.target));
+	body.addEventListener('input', (e) => { if (e.target.matches('input[type=text][data-f="toggleKey"], input[data-f="search"]')) onChange(e.target); });
+
+	function onAction(act, el) {
+		const list = draft.combat.skills;
+		const i = Number(el.dataset.i);
+		switch (act) {
+			case 'save': if (saveProfile() && engine.isRunning()) engine.setProfile(draft); break;
+			case 'savestart': if (saveProfile()) engine.start(draft); break;
+			case 'stop': engine.stop('Stopped'); break;
+			case 'up': if (i > 0) { [list[i - 1], list[i]] = [list[i], list[i - 1]]; changed(); } break;
+			case 'down': if (i < list.length - 1) { [list[i + 1], list[i]] = [list[i], list[i + 1]]; changed(); } break;
+			case 'del': list.splice(i, 1); changed(); break;
+			case 'size': size[el.dataset.k] = el.dataset.v; try { api.preferences.set(SIZE_KEY, size); } catch {} applySize(); renderTab(); break;
+			case 'add': {
+				const id = Number(el.dataset.id);
+				if (!id) return;
+				if (list.length >= 12) { flash('At most 12 skills'); return; }
+				if (list.some((s) => s.id === id)) { flash('Already in the list'); return; }
+				const kind = skillKind(catalog[id]);
+				list.push({ id, use: kind.natural, cond: 'always', val: 0, every: 0, on: true });
+				changed();
+				break;
+			}
+			case 'reloadSkills': refreshLearned(true); break;
+			case 'suggest': suggestThief(); break;
+			case 'reloadMobs': refreshMobs(); break;
+			case 'allMobs': delete draft.hunt.mobs[currentMap()]; changed(); break;
+			case 'copyFrom': {
+				const from = $('[data-f="copyFrom"]')?.value;
+				if (!from) return;
+				try { const p = api.preferences.get(profileKey(from), null); if (p) { const keepMobs = draft.hunt.mobs; draft = normalizeProfile(p); draft.hunt.mobs = { ...draft.hunt.mobs, ...keepMobs }; changed(); flash('Copied — press Save to keep it'); } } catch {}
+				break;
+			}
+			case 'reset': if (confirmReset(el)) { draft = defaultProfile(); changed(); flash('Defaults restored — press Save to keep them'); } break;
+			case 'captureKey': captureKey(el); break;
+			case 'diag': copyText(JSON.stringify(engine.diagnostics(), null, 1)).then((ok) => { el.textContent = ok ? 'Copied!' : 'Could not copy'; setTimeout(() => { el.textContent = 'Copy diagnostics'; }, 3000); }); break;
+			case 'resetBadge': onResetBadge(); flash('The badge is back by RODEX'); break;
+			case 'tpCheck': engine.refreshTpInfo().then(() => renderTab()); break;
+		}
+	}
+	function confirmReset(el) {
+		if (el.dataset.armed) return true;
+		el.dataset.armed = '1';
+		el.textContent = 'Click again to reset';
+		setTimeout(() => { delete el.dataset.armed; el.textContent = 'Reset to defaults'; }, 3000);
+		return false;
+	}
+	function captureKey(el) {
+		el.textContent = 'Press a key…';
+		const handler = (e) => {
+			e.preventDefault(); e.stopImmediatePropagation();
+			removeEventListener('keydown', handler, true);
+			if (e.code !== 'Escape') { draft.keys.toggle = e.code; changed(); } else renderTab();
+		};
+		addEventListener('keydown', handler, true);
+	}
+	function changed() { dirty = true; renderTab(); renderFoot(engine.view()); }
+
+	function onChange(el) {
+		const f = el.dataset.f;
+		if (!f) return;
+		const i = Number(el.dataset.i);
+		const num = () => Number(el.value);
+		const s = draft.combat.skills[i];
+		const h = draft.hunt, r = draft.recovery;
+		switch (f) {
+			case 'mode': draft.combat.mode = el.value; break;
+			case 'basic': draft.combat.basicAttack = el.checked; break;
+			case 'on': s.on = el.checked; break;
+			case 'use': s.use = el.value; break;
+			case 'cond': s.cond = el.value; if (s.cond === 'mobs_ge' && !s.val) s.val = 3; if ((s.cond === 'thp_ge' || s.cond === 'thp_le' || s.cond === 'sp_ge' || s.cond === 'hp_le') && !s.val) s.val = 50; break;
+			case 'val': s.val = num(); break;
+			case 'every': s.every = num(); break;
+			case 'huntMode': h.mode = el.value; break;
+			case 'holdReach': h.holdReach = num(); break;
+			case 'defend': h.defend = el.checked; break;
+			case 'mob': {
+				const map = currentMap();
+				const set = new Set(h.mobs[map] || []);
+				if (el.checked) set.add(Number(el.value)); else set.delete(Number(el.value));
+				if (set.size) h.mobs[map] = [...set]; else delete h.mobs[map];
+				break;
+			}
+			case 'healKey': r.healKey = el.value.trim().toUpperCase(); break;
+			case 'tpPref': r.tpPref = el.value; break;
+			case 'healHp': r.healHp = num(); break;
+			case 'healCd': r.healCd = num(); break;
+			case 'spLow': r.spLow = num(); break;
+			case 'spResume': r.spResume = num(); break;
+			case 'spMode': r.spMode = el.value; break;
+			case 'critHp': r.critHp = num(); break;
+			case 'critTeleport': r.critTeleport = el.checked; break;
+			case 'idleTp': r.idleTp = el.checked; break;
+			case 'idleTpSec': r.idleTpSec = num(); break;
+			case 'stuckSec': r.stuckSec = num(); break;
+			case 'maxFails': r.maxFails = num(); break;
+			case 'restOn': r.restOn = el.checked; break;
+			case 'restHp': r.restHp = num(); break;
+			case 'restUntil': r.restUntil = num(); break;
+			case 'restTeleport': r.restTeleport = el.checked; break;
+			case 'toggleKey': draft.keys.toggle = el.value.trim(); dirty = true; renderFoot(engine.view()); return;
+			case 'search': renderTab(); return;
+			default: return;
+		}
+		dirty = true;
+		if (['mode', 'basic', 'use', 'cond', 'huntMode', 'mob', 'idleTp', 'healKey', 'stuckSec'].includes(f)) renderTab();
+		renderFoot(engine.view());
+	}
+
+	// ---------------------------------------------------------------- data from the server
+	async function refreshLearned(force) {
+		if (learned && !force) return;
+		const m = await engine.learnedSkills();
+		if (m) learned = m;
+		else flash('No answer from the server script');
+		if (learned && !draft.combat.skills.length && !draft.savedAt && !autoFilled.has(charId)) {
+			autoFilled.add(charId);
+			autoSetup();
+		}
+		renderTab();
+	}
+	async function refreshMobs() {
+		const r = await engine.mapMonsters();
+		if (r) { mapList = r; engine.setNames(r.list); }
+		else flash('No answer from the server script');
+		renderTab();
+	}
+	function currentMap() {
+		try { return String(api.snapshot().map || '').toLowerCase().replace(/\.(gat|rsw|gnd)$/, ''); } catch { return ''; }
+	}
+	const autoFilled = new Set();
+	// A starting setup from the skills the character has: the Thief-family rotation when it applies, otherwise up to
+	// three buffs and six attacks the mod can use.
+	function autoSetup() {
+		if (suggestThief(true)) return;
+		const ids = [...learned.keys()].filter((id) => catalog[id] && skillKind(catalog[id]).usable);
+		const buffs = ids.filter((id) => skillKind(catalog[id]).natural === 'buff').slice(0, 3);
+		const attacks = ids.filter((id) => catalog[id].t === 'A' && catalog[id].dmg).sort((a, b) => learned.get(b) - learned.get(a)).slice(0, 6);
+		const list = [...buffs.map((id) => ({ id, use: 'buff' })), ...attacks.map((id) => ({ id, use: 'attack' }))]
+			.map((x) => ({ ...x, cond: 'always', val: 0, every: 0, on: true }));
+		if (!list.length) return;
+		draft.combat.skills = list;
+		dirty = true;
+		flash(`Found ${list.length} skills to use — check them, then Save`);
+	}
+	function suggestThief(quiet) {
+		if (!learned) { refreshLearned(true).then(() => learned && suggestThief()); return false; }
+		const pick = (names, use) => names.map((n) => byAegis.get(n)).filter((id) => id && learned.get(id) > 0 && skillKind(catalog[id]).usable).map((id) => ({ id, use, cond: 'always', val: 0, every: 0, on: true }));
+		const list = [...pick(THIEF_BUFFS, 'buff'), ...pick(THIEF_ATTACKS, 'attack')].slice(0, 9);
+		for (const s of list) if (catalog[s.id]?.t === 'S' && s.use === 'attack') s.use = 'self';
+		if (!list.length) { if (!quiet) flash('No Thief-family combat skills learned yet'); return false; }
+		draft.combat.skills = list;
+		if (quiet) dirty = true; else changed();
+		flash(`${quiet ? 'Found' : 'Suggested'} ${list.length} skills — check them, then Save`);
+		return true;
+	}
+
+	// ---------------------------------------------------------------- rendering
+	function renderTab() {
+		const v = engine.view();
+		if (tab === 'combat') renderCombat(v);
+		else if (tab === 'hunt') renderHunt();
+		else if (tab === 'recovery') renderRecovery();
+		else renderProfile(v);
+	}
+
+	function skillLabel(id) {
+		const c = catalog[id];
+		return c ? c.n : `Skill ${id}`;
+	}
+
+	function renderCombat(v) {
+		const c = draft.combat;
+		const rows = c.skills.map((s, i) => {
+			const cat = catalog[s.id];
+			const kind = skillKind(cat);
+			const lv = learned?.get(s.id) || 0;
+			const serverCast = cat?.t === 'U';
+			const st = v.skillStatus?.[i] || {};
+			const notes = [];
+			if (!kind.usable) notes.push(`<span class="warn">${esc(kind.note)}</span>`);
+			else if (kind.note) notes.push(`<span class="muted">${esc(kind.note)}</span>`);
+			if (learned && !lv) notes.push('<span class="warn">not learned</span>');
+			if (st.notLearned) notes.push('<span class="warn">not found in your Skill window</span>');
+			const need = [cat?.w ? cat.w.map((w) => WEAPON_NAMES[w]).join(' / ') : '', cat?.am ? cat.am.map((a) => AMMO_NAMES[a]).join(' / ') : ''].filter(Boolean).join(' + ');
+			if (need) notes.push(`<span class="muted">needs ${esc(need)}</span>`);
+			const condVal = ['thp_ge', 'thp_le', 'sp_ge', 'hp_le', 'mobs_ge'].includes(s.cond)
+				? `<input type="number" min="0" max="100" data-f="val" data-i="${i}" value="${s.val}" title="${s.cond === 'mobs_ge' ? 'monsters' : '%'}">` : '';
+			return `<tr class="sk">
+				<td class="n"><input type="checkbox" data-f="on" data-i="${i}" ${s.on ? 'checked' : ''} title="Use this skill"></td>
+				<td class="name"><div class="nm">${icon(s.id)}<div>${serverCast ? '<span class="k srv" title="Cast on you by the server when it runs out">★</span>' : ''}<b>${esc(skillLabel(s.id))}</b>${lv ? ` <span class="muted">Lv ${lv}</span>` : ''}${notes.length ? `<br>${notes.join(' · ')}` : ''}<span class="sst" data-i="${i}"></span></div></div></td>
+				<td><select data-f="use" data-i="${i}">
+					<option value="attack" ${s.use === 'attack' ? 'selected' : ''}>On target</option>
+					<option value="self" ${s.use === 'self' ? 'selected' : ''}>Self, in a fight</option>
+					<option value="buff" ${s.use === 'buff' ? 'selected' : ''}>Keep buff up</option>
+				</select></td>
+				<td><select data-f="cond" data-i="${i}">
+					<option value="always" ${s.cond === 'always' ? 'selected' : ''}>Always</option>
+					<option value="thp_ge" ${s.cond === 'thp_ge' ? 'selected' : ''}>Target HP ≥</option>
+					<option value="thp_le" ${s.cond === 'thp_le' ? 'selected' : ''}>Target HP ≤</option>
+					<option value="sp_ge" ${s.cond === 'sp_ge' ? 'selected' : ''}>My SP ≥</option>
+					<option value="hp_le" ${s.cond === 'hp_le' ? 'selected' : ''}>My HP ≤</option>
+					<option value="mobs_ge" ${s.cond === 'mobs_ge' ? 'selected' : ''}>Monsters near ≥</option>
+				</select>${condVal}</td>
+				<td><input type="number" min="0" max="600" step="0.5" data-f="every" data-i="${i}" value="${s.every}" title="Wait at least this many seconds between uses (0: as soon as the game allows)" style="width:40px"></td>
+				<td style="white-space:nowrap"><button class="mini" data-act="up" data-i="${i}" title="Earlier">▲</button><button class="mini" data-act="down" data-i="${i}" title="Later">▼</button><button class="mini x" data-act="del" data-i="${i}" title="Remove">✕</button></td>
+			</tr>`;
+		}).join('');
+
+		const chips = [];
+		if (learned) {
+			const ids = [...learned.keys()].filter((id) => catalog[id] && catalog[id].t !== 'P' && !c.skills.some((s) => s.id === id));
+			ids.sort((a, b) => (skillKind(catalog[b]).usable - skillKind(catalog[a]).usable) || (THIEF.test(catalog[b].a) - THIEF.test(catalog[a].a)) || catalog[a].n.localeCompare(catalog[b].n));
+			for (const id of ids) {
+				const kind = skillKind(catalog[id]);
+				chips.push(`<button class="skchip" data-act="add" data-id="${id}" ${kind.usable ? `title="Add ${esc(catalog[id].n)}"` : `disabled title="${esc(kind.note)}"`}>${icon(id)}<span>${esc(catalog[id].n)}<small>Lv ${learned.get(id)}${kind.usable ? '' : ' · not supported yet'}</small></span></button>`);
+			}
+		}
+		pane('combat').innerHTML = `
+			<h4>Rotation</h4>
+			<div class="row"><label><input type="radio" name="mode" data-f="mode" value="priority" ${c.mode === 'priority' ? 'checked' : ''}> Priority</label>
+				<span class="muted">use the first skill in the list that is ready</span></div>
+			<div class="row"><label><input type="radio" name="mode" data-f="mode" value="sequence" ${c.mode === 'sequence' ? 'checked' : ''}> Sequence</label>
+				<span class="muted">use them in order, each after the last one went off</span></div>
+			<div class="row"><label><input type="checkbox" data-f="basic" ${c.basicAttack ? 'checked' : ''}> Basic attacks between skills</label>
+				<span class="muted">${c.basicAttack ? 'swing again right after every skill' : 'skills first; attacks only fill the gaps, so you never stand idle'}</span></div>
+			<h4>Skills (top = highest priority)</h4>
+			${c.skills.length ? `<table><tr><th></th><th>Skill</th><th>Use</th><th>When</th><th title="Minimum seconds between uses">Every</th><th></th></tr>${rows}</table>` : '<div class="muted">No skills yet: click one of your skills below, or press "Suggest Thief setup". With no skills Huntcraft fights with basic attacks.</div>'}
+			<h4>Your skills</h4>
+			<div class="row"><span class="muted">Found on this character. Click one to add it to the list above.</span>
+				<button class="mini" data-act="reloadSkills" title="Read your skills again">↻</button>
+				<button class="b gold" data-act="suggest" style="margin-left:auto">Suggest Thief setup</button></div>
+			${learned ? (chips.length ? `<div class="skgrid">${chips.join('')}</div>` : '<div class="muted">Every skill you have is already in the list.</div>') : '<div class="muted">Reading your skills…</div>'}
+			<div class="muted" style="margin-top:6px">Skills are cast from your Skill window, at the level set there, so your hotbar stays as it is.
+			Ground skills and toggles (Hiding, Cloaking) are left out for now. Enchant Poison is cast on you by the server when it runs out.</div>`;
+		paintIcons(pane('combat'));
+		paintStatus(v);
+		if (!learned) refreshLearned(false);
+	}
+
+	// Live, per skill: why it is skipped (gear), when it last went off, or why the last try failed.
+	function paintStatus(v) {
+		const ago = (ts) => { const sec = Math.round((Date.now() - ts) / 1000); return sec < 60 ? `${sec}s ago` : `${Math.round(sec / 60)} min ago`; };
+		for (const el of pane('combat').querySelectorAll('.sst[data-i]')) {
+			const st = v.skillStatus?.[Number(el.dataset.i)] || {};
+			let text = '', cls = '';
+			if (st.gear) { text = `skipped: ${st.gear}`; cls = 'bad'; }
+			else if (!v.running) text = '';
+			else if (st.lastFail && st.fails) { text = `last try did not go off (${st.lastFail})${st.fails > 1 ? ` ×${st.fails}` : ''}`; cls = 'bad'; }
+			else if (st.lastOk) { text = `went off ${ago(st.lastOk)}`; cls = 'ok'; }
+			el.textContent = text;
+			el.className = `sst ${cls}`;
+		}
+	}
+
+	function renderHunt() {
+		const h = draft.hunt;
+		const map = currentMap();
+		const picked = new Set(h.mobs[map] || []);
+		const q = (body.querySelector('[data-f="search"]')?.value || '').toLowerCase();
+		const list = mapList && mapList.map === map ? mapList.list : null;
+		const mobRows = list ? list.filter((m) => !q || m.name.toLowerCase().includes(q)).map((m) => `<label><input type="checkbox" data-f="mob" value="${m.cls}" ${picked.has(m.cls) ? 'checked' : ''}><span class="lv">Lv ${m.level}</span><span>${esc(m.name)} <span class="muted">×${m.count}</span></span></label>`).join('') : '';
+		const extra = [...picked].filter((id) => !list || !list.some((m) => m.cls === id));
+		pane('hunt').innerHTML = `
+			<h4>How to hunt</h4>
+			<div class="cards">
+				<label class="card"><input type="radio" name="hm" data-f="huntMode" value="roam" ${h.mode === 'roam' ? 'checked' : ''} hidden><b>🗺 Roam the map</b>
+					<span class="muted">Keep walking the whole map toward the parts not visited lately, away from warps, and fight what you find. Teleports when nothing turns up (Recovery tab).</span></label>
+				<label class="card"><input type="radio" name="hm" data-f="huntMode" value="hold" ${h.mode === 'hold' ? 'checked' : ''} hidden><b>📍 Hold position</b>
+					<span class="muted">Stay where you pressed Start and fight only within <input type="number" min="1" max="9" data-f="holdReach" value="${h.holdReach}" style="width:44px"> cells, then step back.</span></label>
+			</div>
+			<div class="row"><label><input type="checkbox" data-f="defend" ${h.defend ? 'checked' : ''}> Defend against attackers</label><span class="muted">fight back even if the monster is not ticked</span></div>
+			<h4>Monsters on ${esc(map || 'this map')}</h4>
+			<div class="row"><button class="b primary" data-act="reloadMobs">${list ? '↻ Refresh list' : 'Load monsters on this map'}</button>
+				<button class="b" data-act="allMobs" ${picked.size ? '' : 'disabled'}>All monsters</button>
+				<input type="text" data-f="search" placeholder="Search…" style="width:110px" value="${esc(q)}"></div>
+			<div class="row">${picked.size ? `<b>${picked.size} ticked</b> <span class="muted">— only these are hunted here (remembered for this map)</span>` : '<b>All monsters</b> <span class="muted">— tick some to hunt only those on this map</span>'}</div>
+			${list ? `<div class="mobs">${mobRows || '<div class="muted">No monsters match.</div>'}</div>` : '<div class="muted">The list comes from the server: every kind of monster alive on this map right now.</div>'}
+			${extra.length ? `<div class="muted">Also ticked (none alive right now): ${extra.map((id) => `#${id}`).join(', ')}</div>` : ''}`;
+		const s = body.querySelector('[data-f="search"]');
+		if (s && q) { s.focus(); s.setSelectionRange(q.length, q.length); }
+		if (!list && !refreshMobs.started) { refreshMobs.started = true; refreshMobs().finally(() => { refreshMobs.started = false; }); }
+	}
+
+	function renderRecovery() {
+		const r = draft.recovery;
+		const v = engine.view();
+		const tp = v.tpInfo;
+		const rowKeys = [];
+		const healNote = !r.healKey ? '' : slotForKey(r.healKey) !== null
+			? (rowKeys.includes(r.healKey) ? ' <span class="warn">this key is on the skill row</span>' : ' <span class="ok">hotbar key</span>')
+			: ' <span class="muted">sent as a key press (a key you bound yourself)</span>';
+		const chip = (yes, text) => `<span class="chip ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✕'} ${esc(text)}</span>`;
+		const tpLine = !tp ? '<span class="muted">Checking what you can teleport with…</span>'
+			: `<div class="chips">${chip(tp.skill > 0, `Teleport skill${tp.skill > 0 ? ` Lv ${tp.skill}` : ''}`)}${chip(tp.infinite, 'Infinite Flywing')}${chip(tp.wings > 0, `Fly Wings ×${tp.wings}`)}</div>
+				${tp.blocked ? '<div class="warn">This map does not allow teleporting.</div>' : tp.skill > 0 || tp.infinite || tp.wings > 0 ? '' : '<div class="warn">Nothing to teleport with: the hunt keeps roaming instead.</div>'}`;
+		if (!tp) engine.refreshTpInfo().then((x) => { if (x && tab === 'recovery') renderTab(); });
+		pane('recovery').innerHTML = `
+			<h4>Healing</h4>
+			<div class="row">Press key <input type="text" data-f="healKey" value="${esc(r.healKey)}" placeholder="off" style="width:44px" title="A hotbar key (F1–F9, 1–9, Q–O, A–L) or any key you bound to a potion">
+				when HP ≤ <input type="number" min="1" max="99" data-f="healHp" value="${r.healHp}">%, at most every <input type="number" min="0.5" max="30" step="0.5" data-f="healCd" value="${r.healCd}"> s${healNote}</div>
+			<h4>Low SP</h4>
+			<div class="row">At SP ≤ <input type="number" min="0" max="95" data-f="spLow" value="${r.spLow}">%
+				<select data-f="spMode"><option value="basic" ${r.spMode === 'basic' ? 'selected' : ''}>keep fighting with basic attacks</option><option value="pause" ${r.spMode === 'pause' ? 'selected' : ''}>pause combat</option></select>
+				until SP ≥ <input type="number" min="1" max="100" data-f="spResume" value="${r.spResume}">%</div>
+			<h4>Teleport</h4>
+			<div class="row">${tpLine}<button class="mini" data-act="tpCheck" title="Check again">↻</button></div>
+			<div class="row">Use first <select data-f="tpPref"><option value="skill" ${r.tpPref === 'skill' ? 'selected' : ''}>the Teleport skill (10 SP)</option><option value="wing" ${r.tpPref === 'wing' ? 'selected' : ''}>Fly Wings</option></select>
+				<span class="muted">An Infinite Flywing is always used first.</span></div>
+			<div class="row"><label><input type="checkbox" data-f="idleTp" ${r.idleTp ? 'checked' : ''}> Teleport when nothing is found for</label>
+				<input type="number" min="4" max="120" data-f="idleTpSec" value="${r.idleTpSec}"> s</div>
+			<div class="muted">Teleporting yourself is fine too: the hunt follows you and carries on from where you land.</div>
+			<h4>Rest</h4>
+			<div class="row"><label><input type="checkbox" data-f="restOn" ${r.restOn ? 'checked' : ''}> Sit down to recover when HP ≤</label>
+				<input type="number" min="1" max="95" data-f="restHp" value="${r.restHp}">%, stand up at <input type="number" min="10" max="100" data-f="restUntil" value="${r.restUntil}">%</div>
+			<div class="row"><label><input type="checkbox" data-f="restTeleport" ${r.restTeleport ? 'checked' : ''}> Teleport away first if monsters are close</label></div>
+			<div class="muted">It only sits when nothing is hitting you, and stands up to fight back if something does. With "pause combat" for low SP it also sits while SP comes back.</div>
+			<h4>Danger</h4>
+			<div class="row">Stop hunting when HP ≤ <input type="number" min="0" max="90" data-f="critHp" value="${r.critHp}">% <span class="muted">(0: never)</span></div>
+			<div class="row"><label><input type="checkbox" data-f="critTeleport" ${r.critTeleport ? 'checked' : ''}> Teleport away first</label></div>
+			<h4>When a monster can't be reached</h4>
+			<div class="row">Give up on a monster after <input type="number" min="1" max="30" data-f="stuckSec" value="${r.stuckSec}"> s of no hits and no steps toward it</div>
+			<div class="muted">It is then left alone for 20 s and the hunt picks another one. Under 3 s can give up on monsters you are still walking to.</div>
+			<div class="row">If it has to give up <input type="number" min="2" max="50" data-f="maxFails" value="${r.maxFails}"> times within a minute, ${r.idleTp ? '<b>teleport</b>' : '<b>stop</b>'}</div>
+			<div class="muted">Giving up that often means this spot is bad (walls, cliffs, monsters out of reach), so it leaves${r.idleTp ? ' for a random spot on the map' : ' (turn on teleporting above to keep hunting instead)'}.</div>
+			<div class="muted">And if you are "fighting" but neither hit anything nor take a step for ${Math.max(6, r.stuckSec * 2)} s, the hunt counts you as stuck and ${r.idleTp ? 'teleports' : 'walks on'}.</div>`;
+	}
+
+	function renderProfile(v) {
+		const idx = readIndex();
+		const others = Object.entries(idx).filter(([id]) => String(id) !== String(charId));
+		const keyCode = draft.keys.toggle;
+		pane('profile').innerHTML = `
+			<h4>This character</h4>
+			<div class="row"><b>${esc(charName || 'Unknown character')}</b> <span class="muted">${draft.savedAt ? `saved ${new Date(draft.savedAt).toLocaleString()}` : 'not saved yet'}</span></div>
+			<div class="muted">Settings are kept per character; monster choices per map. ${dirty ? '<span class="warn">You have unsaved changes.</span>' : ''}</div>
+			<h4>Start / stop key</h4>
+			<div class="row"><input type="text" data-f="toggleKey" value="${esc(keyCode)}" style="width:90px" title="A keyboard key code, such as Quote or KeyH">
+				<button class="b" data-act="captureKey">Press a key…</button><span class="muted">works when you are not typing in chat</span></div>
+			<h4>Window size</h4>
+			<div class="pills">${Object.keys(SIZES.window).map((k) => `<button class="pill ${sizeOf('window') === k ? 'on' : ''}" data-act="size" data-k="window" data-v="${k}">${SIZE_NAMES[k]}</button>`).join('')}</div>
+			<h4>Text size</h4>
+			<div class="pills">${Object.keys(SIZES.text).map((k) => `<button class="pill ${sizeOf('text') === k ? 'on' : ''}" data-act="size" data-k="text" data-v="${k}">${SIZE_NAMES[k]}</button>`).join('')}</div>
+			<h4>Copy settings</h4>
+			<div class="row">${others.length ? `<select data-f="copyFrom">${others.map(([id, o]) => `<option value="${esc(id)}">${esc(o.name || `#${id}`)}</option>`).join('')}</select><button class="b" data-act="copyFrom">Copy from this character</button>` : '<span class="muted">No other character has saved settings yet.</span>'}</div>
+			<div class="row"><button class="b danger" data-act="reset">Reset to defaults</button><button class="b" data-act="resetBadge">Put the badge back by RODEX</button></div>
+			<h4>Something not working?</h4>
+			<div class="row"><button class="b" data-act="diag">Copy diagnostics</button><span class="muted">copies what Huntcraft saw on its last skill tries; paste it in your report</span></div>
+			<h4>About</h4>
+			<div class="muted">Huntcraft v${VERSION} · server script: ${v.serverOk === true ? `answering (${esc(v.era)})` : v.serverOk === false ? '<span class="warn">not answering — enable the mod and restart the server</span>' : 'not asked yet'}</div>
+			<div class="muted">Huntcraft casts from your Skill window and uses the game's own attack. The server still checks cooldowns, SP, range and delays.</div>`;
+	}
+
+	function renderFoot(v) {
+		const dot = body.querySelector('.foot .dot');
+		const st = body.querySelector('.foot .stt');
+		if (!dot || !st) return;
+		dot.classList.toggle('on', v.running);
+		st.textContent = flashText || `${v.state}${v.reason ? ` — ${v.reason}` : ''}${dirty ? ' · unsaved changes' : ''}`;
+		body.querySelector('[data-act="stop"]').disabled = !v.running;
+		const hd = body.querySelector('.head .dot'), hs = body.querySelector('.head .headst');
+		if (hd && hs) { hd.classList.toggle('on', v.running); hs.textContent = v.running ? v.state : 'Stopped'; }
+	}
+
+	// ---------------------------------------------------------------- HUD (movable status panel)
+	const hudHost = document.createElement('div');
+	hudHost.id = 'huntcraft-hud';
+	const hud = hudHost.attachShadow({ mode: 'open' });
+	hud.innerHTML = `<style>${HUD_CSS}</style><div class="hud"><div class="grip" title="Drag to move"></div><div class="txt"><b>Huntcraft</b><span>Stopped</span></div><button class="go">Start</button><button class="gear" title="Huntcraft settings">⚙</button></div>`;
+	hud.querySelector('.grip').style.backgroundImage = `url("${pictures.rest}")`;
+	hudHost.style.display = 'none';
+	document.body.append(hudHost);
+	const HUD_KEY = 'hud-position-v1';
+	let hudPos = null;
+	try { const p = api.preferences.get(HUD_KEY, null); if (Number.isFinite(p?.x) && Number.isFinite(p?.y)) hudPos = p; } catch {}
+	const placeHud = () => {
+		const w = hudHost.offsetWidth || 200, h = hudHost.offsetHeight || 30;
+		const x = hudPos ? hudPos.x : Math.round(innerWidth / 2 - w / 2);
+		const y = hudPos ? hudPos.y : 6;
+		Object.assign(hudHost.style, { left: Math.max(0, Math.min(x, innerWidth - w)) + 'px', top: Math.max(0, Math.min(y, innerHeight - h)) + 'px' });
+	};
+	placeHud();
+	addEventListener('resize', placeHud);
+	{
+		const grip = hud.querySelector('.grip');
+		let d = null;
+		grip.addEventListener('pointerdown', (e) => { e.stopPropagation(); const r = hudHost.getBoundingClientRect(); d = { id: e.pointerId, x: e.clientX, y: e.clientY, l: r.left, t: r.top }; grip.setPointerCapture(e.pointerId); });
+		grip.addEventListener('pointermove', (e) => { if (!d || e.pointerId !== d.id) return; e.stopPropagation(); hudPos = { x: Math.round(d.l + e.clientX - d.x), y: Math.round(d.t + e.clientY - d.y) }; placeHud(); });
+		const end = (e) => { if (!d || e.pointerId !== d.id) return; d = null; try { api.preferences.set(HUD_KEY, hudPos); } catch {} };
+		grip.addEventListener('pointerup', end);
+		grip.addEventListener('pointercancel', end);
+	}
+	for (const ev of ['pointerdown', 'mousedown', 'click', 'wheel']) hud.addEventListener(ev, (e) => e.stopPropagation());
+	hud.querySelector('.go').addEventListener('click', () => { if (engine.isRunning()) engine.stop('Stopped'); else startSaved(); });
+	hud.querySelector('.gear').addEventListener('click', () => open());
+	function renderHud(v) {
+		hud.querySelector('.txt span').textContent = `${v.state}${v.reason ? ` — ${v.reason}` : ''}`;
+		const go = hud.querySelector('.go');
+		go.textContent = v.running ? 'Stop' : 'Start';
+		go.classList.toggle('stop', v.running);
+	}
+
+	// ---------------------------------------------------------------- character, maps, keys
+	function startSaved() {
+		let p = null;
+		try { p = api.preferences.get(profileKey(charId), null); } catch {}
+		if (!p) { open(); flash('Set up your hunt, then press Save & Start'); return; }
+		engine.start(p);
+	}
+	function syncCharacter() {
+		let snap;
+		try { snap = api.snapshot(); } catch { return; }
+		const id = snap.player?.characterId || 0;
+		const name = snap.player?.name || '';
+		if (id && id !== charId) {
+			charId = id; charName = name; learned = null; mapList = null;
+			loadProfile();
+			renderTab();
+		} else if (name) charName = name;
+	}
+	api.on('map:enter', () => {
+		syncCharacter();
+		hudHost.style.display = '';
+		placeHud();
+		mapList = null;
+		if (win.isOpen()) renderTab();
+	});
+	api.on('map:leave', () => { hudHost.style.display = 'none'; }, { replay: false });
+	try { api.on('exit', () => { hudHost.style.display = 'none'; engine.stop(''); }, { replay: false }); } catch {}
+	api.on('connection', (c) => { if (c?.status !== 'connected') { charId = 0; learned = null; } });
+
+	const keyAbort = new AbortController();
+	addEventListener('keydown', (e) => {
+		if (e.code !== draft.keys.toggle) return;
+		if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.repeat || e.isComposing) return;
+		try { if (!api.input.state().canMove) return; } catch { return; }
+		if (api.input.shortcutConflict(e.keyCode || e.which)) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		if (engine.isRunning()) engine.stop('Stopped'); else startSaved();
+	}, { capture: true, signal: keyAbort.signal });
+
+	engine.subscribe((v) => { renderHud(v); renderFoot(v); if (win.isOpen() && tab === 'combat') paintStatus(v); });
+
+	function open() {
+		syncCharacter();
+		if (!charId) return;
+		win.show();
+		renderTab();
+		renderFoot(engine.view());
+		engine.hello().then(() => { if (tab === 'profile') renderTab(); });
+	}
+
+	return {
+		open,
+		toggle() { if (win.isOpen()) win.hide(); else open(); },
+		dispose() { keyAbort.abort(); removeEventListener('resize', placeHud); hudHost.remove(); },
+	};
+}
