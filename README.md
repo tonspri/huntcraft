@@ -24,12 +24,15 @@ Each release is built by this repository's workflow from the commit it names, af
 - **The server script:** `@huntcraft` is a level-0 command, so it does only what a player could do by hand.
   - It walks, sits and stands you.
   - It teleports you to a random spot on the same map using an Infinite Flywing, the Teleport skill (10 SP) or one Fly Wing, and never on no-teleport maps.
-  - It casts Enchant Poison on you when it has run out.
-  - Everything else it does only reads. The checks in `tests/check-package.cjs` hold it to this.
+  - It casts a listed Support skill on you (Enchant Poison, Blessing, Increase AGI, Kyrie Eleison and others) when it has run out, and Heal when your HP is low. Never attack skills.
+  - It sets your own `@alootid` list for the Loot tab, with your own command rights (`useatcmd`): if your account may not use `@alootid`, nothing happens.
+  - Everything else it does only reads (monsters, drops, items on the floor, warp cells, your bag). The checks in `tests/check-package.cjs` hold it to this.
+- **Death:** the hunt presses the game's own death-window buttons: Resurrection with a Token of Siegfried, otherwise Return to save point.
+- **Loot:** items still on the floor are picked up with the game's own pick-up button.
 
 ## Limits
 
-See the [mod's README](mod/README.md#limits-in-v13).
+See the [mod's README](mod/README.md#limits-in-v15).
 
 ## Support
 

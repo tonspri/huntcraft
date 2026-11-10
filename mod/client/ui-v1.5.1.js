@@ -1,5 +1,5 @@
-// Huntcraft v1.3.1: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.3.1.js';
+// Huntcraft v1.5.1: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.5.1.js';
 
 const SUPPORT_URL = 'https://buymeacoffee.com/miisteryap';
 // Size choices, like Item Collection: the window in pixels and the text as a factor. Kept per browser.
@@ -11,12 +11,127 @@ const SIZE_NAMES = { small: 'Small', normal: 'Normal', large: 'Large', largest: 
 const SIZE_KEY = 'ui-size-v1';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const THIEF = /^(TF|AS|ASC|RG|ST|GC|SC|ABC|SHC)_/;
-
-// Suggested starter rotation for the Thief family, strongest first; only skills the character has are used.
-const THIEF_BUFFS = ['AS_ENCHANTPOISON', 'ASC_EDP', 'AS_POISONREACT'];
-const THIEF_ATTACKS = ['ASC_BREAKER', 'GC_CROSSIMPACT', 'SHC_SAVAGE_IMPACT', 'ABC_UNLUCKY_RUSH', 'AS_SONICBLOW', 'GC_ROLLINGCUTTER',
-	'GC_CROSSRIPPERSLASHER', 'SC_TRIANGLESHOT', 'SC_FATALMENACE', 'RG_BACKSTAP', 'AC_DOUBLE', 'TF_POISON'];
+// Job families (the first-job line the server reports), the skill prefixes of every job in them, and a suggested
+// starter setup, strongest first. Only skills the character has learned are used; gear checks skip the ones the
+// equipped weapon can't use. Entries: [skill, use, condition, value].
+const FAMILIES = {
+	novice: { name: 'Novice', pre: ['NV'], setup: [] },
+	swordman: { name: 'Swordsman', pre: ['SM', 'KN', 'CR', 'LK', 'PA', 'RK', 'LG', 'DK', 'IG'], setup: [
+		['LK_AURABLADE', 'buff'], ['LK_CONCENTRATION', 'buff'], ['KN_TWOHANDQUICKEN', 'buff'], ['KN_ONEHAND', 'buff'],
+		['CR_SPEARQUICKEN', 'buff'], ['RK_ENCHANTBLADE', 'buff'], ['CR_REFLECTSHIELD', 'buff'], ['SM_ENDURE', 'buff'],
+		['SM_MAGNUM', 'self', 'mobs_ge', 3],
+		['RK_HUNDREDSPEAR', 'attack'], ['RK_SONICWAVE', 'attack'], ['LG_CANNONSPEAR', 'attack'], ['LG_BANISHINGPOINT', 'attack'],
+		['LK_SPIRALPIERCE', 'attack'], ['PA_SHIELDCHAIN', 'attack'], ['CR_SHIELDBOOMERANG', 'attack'], ['CR_HOLYCROSS', 'attack'],
+		['KN_BOWLINGBASH', 'attack'], ['KN_PIERCE', 'attack'], ['KN_SPEARSTAB', 'attack'], ['SM_BASH', 'attack']] },
+	mage: { name: 'Mage', pre: ['MG', 'WZ', 'SA', 'HW', 'PF', 'WL', 'SO', 'AG', 'EM'], setup: [
+		['MG_ENERGYCOAT', 'buff'],
+		['WL_SOULEXPANSION', 'attack'], ['WL_HELLINFERNO', 'attack'], ['HW_NAPALMVULCAN', 'attack'], ['WZ_JUPITEL', 'attack'],
+		['WZ_EARTHSPIKE', 'attack'], ['MG_FIREBOLT', 'attack'], ['MG_COLDBOLT', 'attack'], ['MG_LIGHTNINGBOLT', 'attack'],
+		['MG_SOULSTRIKE', 'attack'], ['MG_NAPALMBEAT', 'attack']] },
+	archer: { name: 'Archer', pre: ['AC', 'HT', 'BA', 'DC', 'SN', 'CG', 'RA', 'MI', 'WM', 'WH', 'TR'], setup: [
+		['AC_CONCENTRATION', 'buff'], ['SN_SIGHT', 'buff'], ['SN_WINDWALK', 'buff'],
+		['RA_AIMEDBOLT', 'attack'], ['RA_ARROWSTORM', 'attack'], ['SN_SHARPSHOOTING', 'attack'], ['HT_BLITZBEAT', 'attack'],
+		['BA_MUSICALSTRIKE', 'attack'], ['DC_THROWARROW', 'attack'], ['AC_DOUBLE', 'attack']] },
+	acolyte: { name: 'Acolyte', pre: ['AL', 'PR', 'MO', 'HP', 'CH', 'AB', 'SR', 'CD', 'IQ'], setup: [
+		['AL_HEAL', 'self', 'hp_le', 60],
+		['HP_ASSUMPTIO', 'buff'], ['AL_BLESSING', 'buff'], ['AL_INCAGI', 'buff'], ['PR_KYRIE', 'buff'], ['PR_IMPOSITIO', 'buff'],
+		['PR_MAGNIFICAT', 'buff'], ['AL_ANGELUS', 'buff'], ['PR_GLORIA', 'buff'],
+		['AB_ADORAMUS', 'attack'], ['AB_JUDEX', 'attack'], ['SR_DRAGONCOMBO', 'attack'], ['AL_HOLYLIGHT', 'attack']] },
+	merchant: { name: 'Merchant', pre: ['MC', 'BS', 'AM', 'WS', 'CR', 'NC', 'GN', 'MT', 'BO'], setup: [
+		['WS_OVERTHRUSTMAX', 'buff'], ['BS_OVERTHRUST', 'buff'], ['BS_ADRENALINE', 'buff'], ['MC_LOUD', 'buff'],
+		['GN_CART_TORNADO', 'self', 'mobs_ge', 2],
+		['NC_AXEBOOMERANG', 'attack'], ['NC_BOOSTKNUCKLE', 'attack'], ['CR_ACIDDEMONSTRATION', 'attack'], ['AM_ACIDTERROR', 'attack'],
+		['MC_MAMMONITE', 'attack']] },
+	thief: { name: 'Thief', pre: ['TF', 'AS', 'ASC', 'RG', 'ST', 'GC', 'SC', 'ABC', 'SHC'], setup: [
+		['AS_ENCHANTPOISON', 'buff'], ['ASC_EDP', 'buff'], ['AS_POISONREACT', 'buff'],
+		['ASC_BREAKER', 'attack'], ['GC_CROSSIMPACT', 'attack'], ['SHC_SAVAGE_IMPACT', 'attack'], ['ABC_UNLUCKY_RUSH', 'attack'],
+		['AS_SONICBLOW', 'attack'], ['GC_ROLLINGCUTTER', 'attack'], ['GC_CROSSRIPPERSLASHER', 'attack'], ['SC_TRIANGLESHOT', 'attack'],
+		['SC_FATALMENACE', 'attack'], ['RG_BACKSTAP', 'attack'], ['AC_DOUBLE', 'attack'], ['TF_POISON', 'attack']] },
+	taekwon: { name: 'Taekwon', pre: ['TK', 'SG', 'SL', 'SJ', 'SP', 'SKE', 'SOA'], setup: [] },
+	gunslinger: { name: 'Gunslinger', pre: ['GS', 'RL', 'NW'], setup: [
+		['GS_INCREASING', 'buff'], ['GS_DESPERADO', 'self', 'mobs_ge', 3],
+		['GS_TRACKING', 'attack'], ['GS_PIERCINGSHOT', 'attack'], ['GS_RAPIDSHOWER', 'attack']] },
+	ninja: { name: 'Ninja', pre: ['NJ', 'KO', 'OB', 'SS'], setup: [
+		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
+	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
+};
+// v1.5.1: renewal jobs.
+const RENEWAL = {
+	swordman: [
+		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
+		['RK_IGNITIONBREAK', 'self', 'mobs_ge', 3],
+		['DK_HACKANDSLASHER', 'attack'], ['DK_MADNESS_CRUSHER', 'attack'], ['DK_STORMSLASH', 'attack'], ['DK_SERVANT_W_PHANTOM', 'attack'],
+		['IG_GRAND_JUDGEMENT', 'attack'], ['IG_OVERSLASH', 'attack'], ['IG_SHIELD_SHOOTING', 'attack'], ['IG_JUDGEMENT_CROSS', 'attack']],
+	mage: [
+		['AG_CLIMAX', 'buff'], ['WL_RECOGNIZEDSPELL', 'buff'],
+		['AG_CRYSTAL_IMPACT', 'self', 'mobs_ge', 3],
+		['AG_SOUL_VC_STRIKE', 'attack'], ['AG_STORM_CANNON', 'attack'], ['AG_CRIMSON_ARROW', 'attack'], ['AG_ROCK_DOWN', 'attack'],
+		['EM_PSYCHIC_STREAM', 'attack'], ['SO_VARETYR_SPEAR', 'attack'], ['WL_JACKFROST', 'attack'], ['WL_CRIMSONROCK', 'attack']],
+	archer: [
+		['WH_CALAMITYGALE', 'buff'], ['RA_FEARBREEZE', 'buff'], ['RA_UNLIMIT', 'buff'],
+		['WH_CRESCIVE_BOLT', 'attack'], ['WH_HAWKBOOMERANG', 'attack'], ['WH_HAWKRUSH', 'attack'], ['WH_GALESTORM', 'attack'],
+		['TR_RHYTHMSHOOTING', 'attack'], ['TR_ROSEBLOSSOM', 'attack'], ['TR_METALIC_FURY', 'attack'], ['WM_METALICSOUND', 'attack'],
+		['RA_WUGSTRIKE', 'attack']],
+	acolyte: [
+		['IQ_POWERFUL_FAITH', 'buff'], ['CD_ARGUTUS_TELUM', 'buff'], ['CD_ARGUTUS_VITA', 'buff'], ['AB_CLEMENTIA', 'buff'], ['AB_CANTO', 'buff'],
+		['AB_PRAEFATIO', 'buff'], ['SR_RAISINGDRAGON', 'buff'],
+		['CD_ARBITRIUM', 'attack'], ['CD_FRAMEN', 'attack'], ['CD_PETITIO', 'attack'], ['CD_EFFLIGO', 'attack'], ['IQ_FIRST_BRAND', 'attack'],
+		['SR_KNUCKLEARROW', 'attack']],
+	merchant: [
+		['NC_ACCELERATION', 'buff'], ['GN_CARTBOOST', 'buff'],
+		['MT_AXE_STOMP', 'self', 'mobs_ge', 2],
+		['MT_SPARK_BLASTER', 'attack'], ['MT_TRIPLE_LASER', 'attack'], ['MT_RUSH_STRIKE', 'attack'], ['MT_POWERFUL_SWING', 'attack'],
+		['BO_MAYHEMIC_THORNS', 'attack'], ['NC_POWERSWING', 'attack'], ['NC_VULCANARM', 'attack'], ['GN_CARTCANNON', 'attack'],
+		['GN_SPORE_EXPLOSION', 'attack']],
+	thief: [
+		['SHC_SHADOW_EXCEED', 'buff'], ['SHC_POTENT_VENOM', 'buff'], ['ABC_FROM_THE_ABYSS', 'buff'], ['ABC_ABYSS_SLAYER', 'buff'],
+		['SHC_IMPACT_CRATER', 'self', 'mobs_ge', 3],
+		['SHC_ETERNAL_SLASH', 'attack'], ['SHC_SHADOW_STAB', 'attack'], ['SHC_FATAL_SHADOW_CROW', 'attack'], ['SHC_CROSS_SLASH', 'attack'],
+		['ABC_DEFT_STAB', 'attack'], ['ABC_FRENZY_SHOT', 'attack'], ['ABC_CHAIN_REACTION_SHOT', 'attack'], ['GC_DARKCROW', 'attack']],
+	taekwon: [
+		['SKE_ENCHANTING_SKY', 'buff'], ['SOA_SOUL_OF_HEAVEN_AND_EARTH', 'buff'], ['SOA_TALISMAN_OF_WARRIOR', 'buff'], ['SP_SOULREAPER', 'buff'],
+		['SJ_LIGHTOFSUN', 'buff'],
+		['SKE_NOON_BLAST', 'attack'], ['SKE_SUNSET_BLAST', 'attack'], ['SKE_STAR_BURST', 'attack'], ['SKE_RISING_SUN', 'attack'],
+		['SOA_TALISMAN_OF_BLUE_DRAGON', 'attack'], ['SOA_TALISMAN_OF_RED_PHOENIX', 'attack'], ['SJ_PROMINENCEKICK', 'attack'],
+		['SP_SWHOO', 'attack'], ['SP_SHA', 'attack'], ['SP_CURSEEXPLOSION', 'attack'], ['SL_SMA', 'attack'], ['SL_STIN', 'attack']],
+	gunslinger: [
+		['RL_HEAT_BARREL', 'buff'], ['RL_P_ALTER', 'buff'], ['NW_AUTO_FIRING_LAUNCHER', 'buff'],
+		['NW_THE_VIGILANTE_AT_NIGHT', 'self', 'mobs_ge', 3], ['RL_FIREDANCE', 'self', 'mobs_ge', 3],
+		['NW_ONLY_ONE_BULLET', 'attack'], ['NW_SPIRAL_SHOOTING', 'attack'], ['NW_MAGAZINE_FOR_ONE', 'attack'], ['NW_WILD_SHOT', 'attack'],
+		['RL_MASS_SPIRAL', 'attack'], ['RL_BANISHING_BUSTER', 'attack'], ['RL_AM_BLAST', 'attack'], ['RL_SLUGSHOT', 'attack']],
+	ninja: [
+		['KO_IZAYOI', 'buff'],
+		['SS_KAGEGISSEN', 'attack'], ['SS_RAIDENPOU', 'attack'], ['SS_SEKIENHOU', 'attack'], ['SS_KINRYUUHOU', 'attack'],
+		['KO_JYUMONJIKIRI', 'attack'], ['KO_SETSUDAN', 'attack'], ['KO_HUUMARANKA', 'attack'], ['NJ_KASUMIKIRI', 'attack'], ['NJ_BAKUENRYU', 'attack']],
+	summoner: [
+		['SU_ARCLOUSEDASH', 'buff'], ['SU_FRESHSHRIMP', 'buff'], ['SU_TUNAPARTY', 'buff'], ['SH_TEMPORARY_COMMUNION', 'buff'],
+		['SH_HYUN_ROK_CANNON', 'attack'], ['SH_CHUL_HO_SONIC_CLAW', 'attack'], ['SH_CHUL_HO_BATTERING', 'attack'], ['SU_SVG_SPIRIT', 'attack'],
+		['SU_LUNATICCARROTBEAT', 'attack'], ['SU_PICKYPECK', 'attack'], ['SU_SCAROFTAROU', 'attack'], ['SU_SV_STEMSPEAR', 'attack'], ['SU_BITE', 'attack']],
+	novice: [
+		['HN_BREAKINGLIMIT', 'buff'], ['HN_RULEBREAK', 'buff'], ['AL_BLESSING', 'buff'], ['AL_INCAGI', 'buff'],
+		['AL_HEAL', 'self', 'hp_le', 60], ['HN_HELLS_DRIVE', 'self', 'mobs_ge', 3],
+		['HN_MEGA_SONIC_BLOW', 'attack'], ['HN_SHIELD_CHAIN_RUSH', 'attack'], ['HN_SPIRAL_PIERCE_MAX', 'attack'], ['HN_JUPITEL_THUNDER_STORM', 'attack'],
+		['HN_NAPALM_VULCAN_STRIKE', 'attack'], ['HN_DOUBLEBOWLINGBASH', 'attack'], ['SM_BASH', 'attack'], ['MG_FIREBOLT', 'attack'],
+		['MG_COLDBOLT', 'attack'], ['MG_LIGHTNINGBOLT', 'attack']],
+};
+for (const [f, list] of Object.entries(RENEWAL)) FAMILIES[f].setup.unshift(...list);
+FAMILIES.archer.pre.push('WA');
+FAMILIES.summoner.pre.push('SH');
+FAMILIES.novice.pre.push('HN');
+// A newer skill that gives the same buff as an older one: when the newer one is picked, the older one is left out.
+export const REPLACES = { AB_CLEMENTIA: 'AL_BLESSING', AB_CANTO: 'AL_INCAGI', AB_PRAEFATIO: 'PR_KYRIE' };
+export { FAMILIES };
+for (const f of Object.values(FAMILIES)) f.re = new RegExp(`^(${f.pre.join('|')})_`);
+// What a skill uses up, shown under it so nothing is spent without the player knowing.
+const COSTS = {
+	MC_MAMMONITE: 'costs zeny', AM_ACIDTERROR: 'uses an Acid Bottle', CR_ACIDDEMONSTRATION: 'uses Acid and Bottle Grenades',
+	PR_ASPERSIO: 'uses a Holy Water', HT_BLITZBEAT: 'needs a falcon', GS_INCREASING: 'uses coins', GS_DESPERADO: 'uses coins',
+	NC_AXEBOOMERANG: 'needs a Mado Gear', NC_BOOSTKNUCKLE: 'needs a Mado Gear', NC_POWERSWING: 'needs a Mado Gear', NC_VULCANARM: 'needs a Mado Gear',
+	NC_ACCELERATION: 'needs a Mado Gear', GN_CARTBOOST: 'needs a cart', GN_CARTCANNON: 'needs a cart, uses Cannonballs',
+	AB_ADORAMUS: 'uses a Blue Gemstone', RL_HEAT_BARREL: 'uses coins', RL_P_ALTER: 'uses coins and a Holy Bullet',
+	WH_HAWKRUSH: 'needs a hawk', WH_HAWKBOOMERANG: 'needs a hawk', RA_WUGSTRIKE: 'needs a warg', NJ_KUNAI: 'uses Kunai', NJ_SYURIKEN: 'uses Shuriken',
+	ASC_EDP: 'uses a Poison Bottle',
+};
 
 // Restyles the frame the client draws around the window (same shadow root), like Item Collection.
 const FRAME_STYLE = `
@@ -116,6 +231,7 @@ td.name .muted, td.name .warn { font-size: 10px; }
 tr.sk select { max-width: 92px; padding: 2px 4px; }
 tr.sk input[type=number] { width: 40px; padding: 2px 4px; }
 tr.sk td:last-child { white-space: nowrap; width: 60px; padding-right: 6px; }
+.job { color: var(--blue-deep); font-size: 11px; padding: 1px 9px; border-radius: 10px; background: #e8effd; border: 1px solid rgba(79, 127, 224, .35); }
 .skgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; }
 .skchip { display: flex; align-items: center; gap: 7px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; text-align: left; transition: transform .14s ease, box-shadow .14s ease; }
 .skchip:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(79, 110, 200, .25); border-color: var(--blue); }
@@ -207,6 +323,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				<button class="nav on" data-tab="combat">⚔ Combat</button>
 				<button class="nav" data-tab="hunt">🗺 Hunting</button>
 				<button class="nav" data-tab="recovery">❤ Recovery</button>
+				<button class="nav" data-tab="loot">💰 Loot</button>
 				<button class="nav" data-tab="profile">★ Profile</button>
 				<hr>
 				<div class="info">Save &amp; Start begins the hunt where you stand. Stop gives everything back to you.</div>
@@ -215,6 +332,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				<div class="pane on" data-pane="combat"></div>
 				<div class="pane" data-pane="hunt"></div>
 				<div class="pane" data-pane="recovery"></div>
+				<div class="pane" data-pane="loot"></div>
 				<div class="pane" data-pane="profile"></div>
 			</div>
 		</div>
@@ -294,7 +412,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		if (act) onAction(act, t);
 	});
 	body.addEventListener('change', (e) => onChange(e.target));
-	body.addEventListener('input', (e) => { if (e.target.matches('input[type=text][data-f="toggleKey"], input[data-f="search"]')) onChange(e.target); });
+	body.addEventListener('input', (e) => { if (e.target.matches('input[type=text][data-f="toggleKey"], input[data-f="search"], input[data-f="lootSearch"]')) onChange(e.target); });
 
 	function onAction(act, el) {
 		const list = draft.combat.skills;
@@ -312,14 +430,15 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				if (!id) return;
 				if (list.length >= 12) { flash('At most 12 skills'); return; }
 				if (list.some((s) => s.id === id)) { flash('Already in the list'); return; }
-				const kind = skillKind(catalog[id]);
-				list.push({ id, use: kind.natural, cond: 'always', val: 0, every: 0, on: true });
+				list.push(newEntry(id));
 				changed();
 				break;
 			}
 			case 'reloadSkills': refreshLearned(true); break;
-			case 'suggest': suggestThief(); break;
+			case 'suggest': suggestJob(); break;
 			case 'reloadMobs': refreshMobs(); break;
+			case 'loadDrops': refreshDrops(); break;
+			case 'lootNone': delete draft.loot.items[currentMap()]; changed(); break;
 			case 'allMobs': delete draft.hunt.mobs[currentMap()]; changed(); break;
 			case 'copyFrom': {
 				const from = $('[data-f="copyFrom"]')?.value;
@@ -370,6 +489,17 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			case 'huntMode': h.mode = el.value; break;
 			case 'holdReach': h.holdReach = num(); break;
 			case 'defend': h.defend = el.checked; break;
+			case 'portalSafe': h.portalSafe = el.checked; break;
+			case 'deathToken': r.deathToken = el.checked; break;
+			case 'lootMode': draft.loot.mode = el.value; break;
+			case 'lootItem': {
+				const map = currentMap();
+				const set = new Set(draft.loot.items[map] || []);
+				if (el.checked) set.add(Number(el.value)); else set.delete(Number(el.value));
+				if (set.size) draft.loot.items[map] = [...set]; else delete draft.loot.items[map];
+				break;
+			}
+			case 'lootSearch': renderTab(); return;
 			case 'mob': {
 				const map = currentMap();
 				const set = new Set(h.mobs[map] || []);
@@ -381,6 +511,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			case 'tpPref': r.tpPref = el.value; break;
 			case 'healHp': r.healHp = num(); break;
 			case 'healCd': r.healCd = num(); break;
+			case 'healUntil': r.healUntil = num(); break;
+			case 'critAction': r.critAction = el.value; break;
 			case 'spLow': r.spLow = num(); break;
 			case 'spResume': r.spResume = num(); break;
 			case 'spMode': r.spMode = el.value; break;
@@ -399,7 +531,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			default: return;
 		}
 		dirty = true;
-		if (['mode', 'basic', 'use', 'cond', 'huntMode', 'mob', 'idleTp', 'healKey', 'stuckSec'].includes(f)) renderTab();
+		if (['critAction', 'mode', 'basic', 'use', 'cond', 'huntMode', 'mob', 'idleTp', 'healKey', 'stuckSec', 'lootMode', 'lootItem'].includes(f)) renderTab();
 		renderFoot(engine.view());
 	}
 
@@ -425,26 +557,57 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		try { return String(api.snapshot().map || '').toLowerCase().replace(/\.(gat|rsw|gnd)$/, ''); } catch { return ''; }
 	}
 	const autoFilled = new Set();
-	// A starting setup from the skills the character has: the Thief-family rotation when it applies, otherwise up to
+	// A new list entry with sensible defaults: Heal only when HP is low, area skills only with a crowd.
+	function newEntry(id) {
+		const c = catalog[id];
+		const kind = skillKind(c);
+		const e = { id, use: kind.natural, cond: 'always', val: 0, every: 0, on: true };
+		if (c?.t === 'U' && kind.natural === 'self') { e.cond = 'hp_le'; e.val = 60; }
+		return e;
+	}
+	// The detected job family: the server's answer, else the family most of the learned skills belong to.
+	function currentFamily() {
+		const j = engine.view().job;
+		if (j && FAMILIES[j.family]) return j.family;
+		if (!learned) return 'other';
+		let best = 'other', most = 0;
+		for (const [f, F] of Object.entries(FAMILIES)) {
+			const n = [...learned.keys()].filter((id) => catalog[id] && F.re.test(catalog[id].a)).length;
+			if (n > most) { most = n; best = f; }
+		}
+		return best;
+	}
+	// A starting setup from the skills the character has: the job family's setup when it has one, otherwise up to
 	// three buffs and six attacks the mod can use.
 	function autoSetup() {
-		if (suggestThief(true)) return;
+		if (suggestJob(true)) return;
+		genericSetup(true);
+	}
+	function genericSetup(quiet) {
 		const ids = [...learned.keys()].filter((id) => catalog[id] && skillKind(catalog[id]).usable);
 		const buffs = ids.filter((id) => skillKind(catalog[id]).natural === 'buff').slice(0, 3);
 		const attacks = ids.filter((id) => catalog[id].t === 'A' && catalog[id].dmg).sort((a, b) => learned.get(b) - learned.get(a)).slice(0, 6);
 		const list = [...buffs.map((id) => ({ id, use: 'buff' })), ...attacks.map((id) => ({ id, use: 'attack' }))]
 			.map((x) => ({ ...x, cond: 'always', val: 0, every: 0, on: true }));
-		if (!list.length) return;
+		if (!list.length) { if (!quiet) flash('No skills Huntcraft can use yet: it fights with basic attacks'); return false; }
 		draft.combat.skills = list;
-		dirty = true;
-		flash(`Found ${list.length} skills to use — check them, then Save`);
+		if (quiet) dirty = true; else changed();
+		flash(`${quiet ? 'Found' : 'Suggested'} ${list.length} skills to use — check them, then Save`);
+		return true;
 	}
-	function suggestThief(quiet) {
-		if (!learned) { refreshLearned(true).then(() => learned && suggestThief()); return false; }
-		const pick = (names, use) => names.map((n) => byAegis.get(n)).filter((id) => id && learned.get(id) > 0 && skillKind(catalog[id]).usable).map((id) => ({ id, use, cond: 'always', val: 0, every: 0, on: true }));
-		const list = [...pick(THIEF_BUFFS, 'buff'), ...pick(THIEF_ATTACKS, 'attack')].slice(0, 9);
+	function suggestJob(quiet) {
+		if (!learned) { refreshLearned(true).then(() => learned && suggestJob()); return false; }
+		const F = FAMILIES[currentFamily()];
+		if (!F || !F.setup.length) return quiet ? false : genericSetup(false);
+		// At most two "self" skills (Heal, area attacks), four buffs and six attacks: twelve, the list's limit.
+		const take = (use, cap) => F.setup.filter((e) => e[1] === use)
+			.map(([a, u, cond = 'always', val = 0]) => ({ id: byAegis.get(a), use: u, cond, val, every: 0, on: true }))
+			.filter((e) => e.id && learned.get(e.id) > 0 && skillKind(catalog[e.id]).usable)
+			.filter((e, _, all) => !Object.entries(REPLACES).some(([n, old]) => catalog[e.id].a === old && all.some((o) => catalog[o.id].a === n)))
+			.slice(0, cap);
+		const list = [...take('self', 2), ...take('buff', 4), ...take('attack', 6)];
 		for (const s of list) if (catalog[s.id]?.t === 'S' && s.use === 'attack') s.use = 'self';
-		if (!list.length) { if (!quiet) flash('No Thief-family combat skills learned yet'); return false; }
+		if (!list.length) { if (quiet) return false; return genericSetup(false); }
 		draft.combat.skills = list;
 		if (quiet) dirty = true; else changed();
 		flash(`${quiet ? 'Found' : 'Suggested'} ${list.length} skills — check them, then Save`);
@@ -457,6 +620,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		if (tab === 'combat') renderCombat(v);
 		else if (tab === 'hunt') renderHunt();
 		else if (tab === 'recovery') renderRecovery();
+		else if (tab === 'loot') renderLoot();
 		else renderProfile(v);
 	}
 
@@ -472,14 +636,15 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			const kind = skillKind(cat);
 			const lv = learned?.get(s.id) || 0;
 			const serverCast = cat?.t === 'U';
-			const st = v.skillStatus?.[i] || {};
+			const st = v.skillStatus?.[i]?.id === s.id ? v.skillStatus[i] : {};
 			const notes = [];
 			if (!kind.usable) notes.push(`<span class="warn">${esc(kind.note)}</span>`);
 			else if (kind.note) notes.push(`<span class="muted">${esc(kind.note)}</span>`);
 			if (learned && !lv) notes.push('<span class="warn">not learned</span>');
 			if (st.notLearned) notes.push('<span class="warn">not found in your Skill window</span>');
-			const need = [cat?.w ? cat.w.map((w) => WEAPON_NAMES[w]).join(' / ') : '', cat?.am ? cat.am.map((a) => AMMO_NAMES[a]).join(' / ') : ''].filter(Boolean).join(' + ');
+			const need = [cat?.w ? (cat.w.length >= 15 ? 'a weapon' : cat.w.map((w) => WEAPON_NAMES[w]).join(' / ')) : '', cat?.am ? cat.am.map((a) => AMMO_NAMES[a]).join(' / ') : ''].filter(Boolean).join(' + ');
 			if (need) notes.push(`<span class="muted">needs ${esc(need)}</span>`);
+			if (COSTS[cat?.a]) notes.push(`<span class="muted">${esc(COSTS[cat.a])}</span>`);
 			const condVal = ['thp_ge', 'thp_le', 'sp_ge', 'hp_le', 'mobs_ge'].includes(s.cond)
 				? `<input type="number" min="0" max="100" data-f="val" data-i="${i}" value="${s.val}" title="${s.cond === 'mobs_ge' ? 'monsters' : '%'}">` : '';
 			return `<tr class="sk">
@@ -504,9 +669,15 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		}).join('');
 
 		const chips = [];
+		const fam = currentFamily();
+		const F = FAMILIES[fam];
+		const famRe = F ? F.re : /^$/;
+		const job = v.job;
+		const jobLine = job && job.name ? `${esc(job.name)}${F && F.name !== job.name ? ` · ${esc(F.name)} family` : ''}` : F ? `${esc(F.name)} family` : '';
+		const suggestLabel = F && F.setup.length ? `Suggest ${esc(F.name)} setup` : 'Suggest a setup';
 		if (learned) {
 			const ids = [...learned.keys()].filter((id) => catalog[id] && catalog[id].t !== 'P' && !c.skills.some((s) => s.id === id));
-			ids.sort((a, b) => (skillKind(catalog[b]).usable - skillKind(catalog[a]).usable) || (THIEF.test(catalog[b].a) - THIEF.test(catalog[a].a)) || catalog[a].n.localeCompare(catalog[b].n));
+			ids.sort((a, b) => (skillKind(catalog[b]).usable - skillKind(catalog[a]).usable) || (famRe.test(catalog[b].a) - famRe.test(catalog[a].a)) || catalog[a].n.localeCompare(catalog[b].n));
 			for (const id of ids) {
 				const kind = skillKind(catalog[id]);
 				chips.push(`<button class="skchip" data-act="add" data-id="${id}" ${kind.usable ? `title="Add ${esc(catalog[id].n)}"` : `disabled title="${esc(kind.note)}"`}>${icon(id)}<span>${esc(catalog[id].n)}<small>Lv ${learned.get(id)}${kind.usable ? '' : ' · not supported yet'}</small></span></button>`);
@@ -519,16 +690,16 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			<div class="row"><label><input type="radio" name="mode" data-f="mode" value="sequence" ${c.mode === 'sequence' ? 'checked' : ''}> Sequence</label>
 				<span class="muted">use them in order, each after the last one went off</span></div>
 			<div class="row"><label><input type="checkbox" data-f="basic" ${c.basicAttack ? 'checked' : ''}> Basic attacks between skills</label>
-				<span class="muted">${c.basicAttack ? 'swing again right after every skill' : 'skills first; attacks only fill the gaps, so you never stand idle'}</span></div>
+				<span class="muted">${c.basicAttack ? 'swing again right after every skill' : 'skills only: each skill is pressed again and again, even on cooldown, until the game takes it; basic attacks only when no skill can be used'}</span></div>
 			<h4>Skills (top = highest priority)</h4>
-			${c.skills.length ? `<table><tr><th></th><th>Skill</th><th>Use</th><th>When</th><th title="Minimum seconds between uses">Every</th><th></th></tr>${rows}</table>` : '<div class="muted">No skills yet: click one of your skills below, or press "Suggest Thief setup". With no skills Huntcraft fights with basic attacks.</div>'}
+			${c.skills.length ? `<table><tr><th></th><th>Skill</th><th>Use</th><th>When</th><th title="Minimum seconds between uses">Every</th><th></th></tr>${rows}</table>` : `<div class="muted">No skills yet: click one of your skills below, or press "${suggestLabel}". With no skills Huntcraft fights with basic attacks.</div>`}
 			<h4>Your skills</h4>
-			<div class="row"><span class="muted">Found on this character. Click one to add it to the list above.</span>
+			<div class="row">${jobLine ? `<b class="job">${jobLine}</b>` : ''}<span class="muted">Found on this character. Click one to add it to the list above.</span>
 				<button class="mini" data-act="reloadSkills" title="Read your skills again">↻</button>
-				<button class="b gold" data-act="suggest" style="margin-left:auto">Suggest Thief setup</button></div>
+				<button class="b gold" data-act="suggest" style="margin-left:auto">${suggestLabel}</button></div>
 			${learned ? (chips.length ? `<div class="skgrid">${chips.join('')}</div>` : '<div class="muted">Every skill you have is already in the list.</div>') : '<div class="muted">Reading your skills…</div>'}
 			<div class="muted" style="margin-top:6px">Skills are cast from your Skill window, at the level set there, so your hotbar stays as it is.
-			Ground skills and toggles (Hiding, Cloaking) are left out for now. Enchant Poison is cast on you by the server when it runs out.</div>`;
+			Ground skills and toggles (Hiding, Cloaking) are left out for now. Support skills marked ★ (Blessing, Increase AGI, Kyrie Eleison, Assumptio, Enchant Poison…) are cast on you by the server when they run out, and Heal when your HP is low.</div>`;
 		paintIcons(pane('combat'));
 		paintStatus(v);
 		if (!learned) refreshLearned(false);
@@ -538,10 +709,14 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	function paintStatus(v) {
 		const ago = (ts) => { const sec = Math.round((Date.now() - ts) / 1000); return sec < 60 ? `${sec}s ago` : `${Math.round(sec / 60)} min ago`; };
 		for (const el of pane('combat').querySelectorAll('.sst[data-i]')) {
-			const st = v.skillStatus?.[Number(el.dataset.i)] || {};
+			// Status belongs to the running list: only shown on the row holding the same skill (the list may have changed).
+			const i = Number(el.dataset.i);
+			const raw = v.skillStatus?.[i];
+			const st = raw && raw.id === draft.combat.skills[i]?.id ? raw : {};
 			let text = '', cls = '';
 			if (st.gear) { text = `skipped: ${st.gear}`; cls = 'bad'; }
 			else if (!v.running) text = '';
+			else if (st.buff) { text = `buff ${st.buff}`; cls = /waiting/.test(st.buff) ? 'bad' : 'ok'; }
 			else if (st.lastFail && st.fails) { text = `last try did not go off (${st.lastFail})${st.fails > 1 ? ` ×${st.fails}` : ''}`; cls = 'bad'; }
 			else if (st.lastOk) { text = `went off ${ago(st.lastOk)}`; cls = 'ok'; }
 			el.textContent = text;
@@ -566,6 +741,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 					<span class="muted">Stay where you pressed Start and fight only within <input type="number" min="1" max="9" data-f="holdReach" value="${h.holdReach}" style="width:44px"> cells, then step back.</span></label>
 			</div>
 			<div class="row"><label><input type="checkbox" data-f="defend" ${h.defend ? 'checked' : ''}> Defend against attackers</label><span class="muted">fight back even if the monster is not ticked</span></div>
+			<div class="row"><label><input type="checkbox" data-f="portalSafe" ${h.portalSafe ? 'checked' : ''}> Keep away from warp portals</label><span class="muted">monsters within 6 cells of a warp are left alone; within 5 cells yourself, it steps away (and teleports only if it can't get clear)</span></div>
 			<h4>Monsters on ${esc(map || 'this map')}</h4>
 			<div class="row"><button class="b primary" data-act="reloadMobs">${list ? '↻ Refresh list' : 'Load monsters on this map'}</button>
 				<button class="b" data-act="allMobs" ${picked.size ? '' : 'disabled'}>All monsters</button>
@@ -576,6 +752,59 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		const s = body.querySelector('[data-f="search"]');
 		if (s && q) { s.focus(); s.setSelectionRange(q.length, q.length); }
 		if (!list && !refreshMobs.started) { refreshMobs.started = true; refreshMobs().finally(() => { refreshMobs.started = false; }); }
+	}
+
+	// ---------------------------------------------------------------- loot
+	let dropMap = '';
+	async function refreshDrops() {
+		const map = currentMap();
+		if (!mapList || mapList.map !== map) await refreshMobs();
+		if (!mapList || mapList.map !== map) return;
+		const ok = await engine.loadDrops(mapList.list.map((m) => m.cls));
+		if (!ok) flash('No answer from the server script');
+		else dropMap = map;
+		renderTab();
+	}
+	function lootList() {
+		if (!mapList || dropMap !== currentMap()) return null;
+		const items = new Map();
+		for (const m of mapList.list) {
+			for (const d of engine.dropsFor(m.cls) || []) {
+				const it = items.get(d.id) || { id: d.id, name: d.name || `Item ${d.id}`, rate: 0, mobs: [] };
+				it.rate = Math.max(it.rate, d.rate);
+				if (!it.mobs.includes(m.name)) it.mobs.push(m.name);
+				items.set(d.id, it);
+			}
+		}
+		return [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
+	}
+	function renderLoot() {
+		const l = draft.loot;
+		const map = currentMap();
+		const picked = new Set(l.items[map] || []);
+		const q = (body.querySelector('[data-f="lootSearch"]')?.value || '').toLowerCase();
+		const list = lootList();
+		const pct = (r) => (r >= 10000 ? '100%' : r >= 100 ? `${Math.round(r / 10) / 10}%` : `${r / 100}%`);
+		const rows = list ? list.filter((it) => !q || it.name.toLowerCase().includes(q) || it.mobs.some((n) => n.toLowerCase().includes(q)))
+			.map((it) => `<label title="Dropped by ${esc(it.mobs.join(', '))}"><input type="checkbox" data-f="lootItem" value="${it.id}" ${picked.has(it.id) ? 'checked' : ''} ${l.mode === 'ticked' ? '' : 'disabled'}><span class="lv">${pct(it.rate)}</span><span>${esc(it.name)} <span class="muted">${esc(it.mobs.slice(0, 2).join(', '))}${it.mobs.length > 2 ? '…' : ''}</span></span></label>`).join('') : '';
+		const card = (v, icon, title, text) => `<label class="card"><input type="radio" name="lm" data-f="lootMode" value="${v}" ${l.mode === v ? 'checked' : ''} hidden><b>${icon} ${title}</b><span class="muted">${text}</span></label>`;
+		pane('loot').innerHTML = `
+			<h4>What to pick up</h4>
+			<div class="cards" style="grid-template-columns:1fr 1fr 1fr">
+				${card('off', '🚫', 'Nothing', 'Leave the loot alone (your own @autoloot still works as you set it).')}
+				${card('ticked', '✔', 'Ticked items', 'Only the items you tick below, on this map.')}
+				${card('all', '💰', 'Everything', 'Every drop of the monsters you kill.')}
+			</div>
+			<div class="muted">${l.mode === 'ticked' ? 'The first 10 ticked items go on your @alootid list while the hunt runs (if your account may use @alootid), and the list is cleared again when it stops. ' : ''}${l.mode !== 'off' ? 'Anything you want that still lies where a monster died is walked to and picked up with the game\'s own pick-up button, unless something is hitting you.' : ''}</div>
+			<h4>Drops on ${esc(map || 'this map')}</h4>
+			<div class="row"><button class="b primary" data-act="loadDrops">${list ? '↻ Refresh drops' : 'Load drops on this map'}</button>
+				<button class="b" data-act="lootNone" ${picked.size ? '' : 'disabled'}>Untick all</button>
+				<input type="text" data-f="lootSearch" placeholder="Search item or monster…" style="width:150px" value="${esc(q)}"></div>
+			<div class="row">${l.mode === 'ticked' ? (picked.size ? `<b>${picked.size} ticked</b> <span class="muted">— remembered for this map${picked.size > 10 ? '; the first 10 are autolooted, the rest picked up by walking over' : ''}</span>` : '<b>Nothing ticked</b> <span class="muted">— tick the items you want</span>') : l.mode === 'all' ? '<b>Everything</b> <span class="muted">— the list is for reference</span>' : '<b>Looting is off</b>'}</div>
+			${list ? `<div class="mobs">${rows || '<div class="muted">No items match.</div>'}</div>` : '<div class="muted">The list comes from the server: what every monster alive on this map can drop, with its drop rate.</div>'}`;
+		const sb = body.querySelector('[data-f="lootSearch"]');
+		if (sb && q) { sb.focus(); sb.setSelectionRange(q.length, q.length); }
+		if (!list && !refreshDrops.started) { refreshDrops.started = true; refreshDrops().finally(() => { refreshDrops.started = false; }); }
 	}
 
 	function renderRecovery() {
@@ -594,7 +823,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		pane('recovery').innerHTML = `
 			<h4>Healing</h4>
 			<div class="row">Press key <input type="text" data-f="healKey" value="${esc(r.healKey)}" placeholder="off" style="width:44px" title="A hotbar key (F1–F9, 1–9, Q–O, A–L) or any key you bound to a potion">
-				when HP ≤ <input type="number" min="1" max="99" data-f="healHp" value="${r.healHp}">%, at most every <input type="number" min="0.5" max="30" step="0.5" data-f="healCd" value="${r.healCd}"> s${healNote}</div>
+				when HP ≤ <input type="number" min="1" max="99" data-f="healHp" value="${r.healHp}">%, and keep pressing it until HP ≥ <input type="number" min="5" max="100" data-f="healUntil" value="${r.healUntil}">%${healNote}</div>
+			<div class="muted">It presses as fast as the game accepts (potions and heal skills have their own delay).</div>
 			<h4>Low SP</h4>
 			<div class="row">At SP ≤ <input type="number" min="0" max="95" data-f="spLow" value="${r.spLow}">%
 				<select data-f="spMode"><option value="basic" ${r.spMode === 'basic' ? 'selected' : ''}>keep fighting with basic attacks</option><option value="pause" ${r.spMode === 'pause' ? 'selected' : ''}>pause combat</option></select>
@@ -604,7 +834,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			<div class="row">Use first <select data-f="tpPref"><option value="skill" ${r.tpPref === 'skill' ? 'selected' : ''}>the Teleport skill (10 SP)</option><option value="wing" ${r.tpPref === 'wing' ? 'selected' : ''}>Fly Wings</option></select>
 				<span class="muted">An Infinite Flywing is always used first.</span></div>
 			<div class="row"><label><input type="checkbox" data-f="idleTp" ${r.idleTp ? 'checked' : ''}> Teleport when nothing is found for</label>
-				<input type="number" min="4" max="120" data-f="idleTpSec" value="${r.idleTpSec}"> s</div>
+				<input type="number" min="1" max="120" data-f="idleTpSec" value="${r.idleTpSec}"> s</div>
 			<div class="muted">Teleporting yourself is fine too: the hunt follows you and carries on from where you land.</div>
 			<h4>Rest</h4>
 			<div class="row"><label><input type="checkbox" data-f="restOn" ${r.restOn ? 'checked' : ''}> Sit down to recover when HP ≤</label>
@@ -612,8 +842,13 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			<div class="row"><label><input type="checkbox" data-f="restTeleport" ${r.restTeleport ? 'checked' : ''}> Teleport away first if monsters are close</label></div>
 			<div class="muted">It only sits when nothing is hitting you, and stands up to fight back if something does. With "pause combat" for low SP it also sits while SP comes back.</div>
 			<h4>Danger</h4>
-			<div class="row">Stop hunting when HP ≤ <input type="number" min="0" max="90" data-f="critHp" value="${r.critHp}">% <span class="muted">(0: never)</span></div>
-			<div class="row"><label><input type="checkbox" data-f="critTeleport" ${r.critTeleport ? 'checked' : ''}> Teleport away first</label></div>
+			<div class="row">When HP ≤ <input type="number" min="0" max="90" data-f="critHp" value="${r.critHp}">%
+				<select data-f="critAction"><option value="escape" ${r.critAction !== 'stop' ? 'selected' : ''}>teleport away, then rest (keep hunting)</option><option value="stop" ${r.critAction === 'stop' ? 'selected' : ''}>stop hunting</option></select> <span class="muted">(0: never)</span></div>
+			${r.critAction === 'stop' ? `<div class="row"><label><input type="checkbox" data-f="critTeleport" ${r.critTeleport ? 'checked' : ''}> Teleport away before stopping</label></div>` : '<div class="muted">With nothing to teleport with, it keeps fighting and healing instead.</div>'}
+			<h4>When you die</h4>
+			<div class="row"><label><input type="checkbox" data-f="deathToken" ${r.deathToken ? 'checked' : ''}> Use a Token of Siegfried if you carry one</label>
+				${engine.view().tpInfo ? `<span class="chip ${engine.view().tpInfo.tokens > 0 ? 'yes' : 'no'}">${engine.view().tpInfo.tokens > 0 ? '✔' : '✕'} Tokens ×${engine.view().tpInfo.tokens}</span>` : ''}</div>
+			<div class="muted">With a Token you get up where you fell (full HP and SP), the hunt teleports away and carries on. Without one it returns you to your save point, sits you down and stops, saying why.</div>
 			<h4>When a monster can't be reached</h4>
 			<div class="row">Give up on a monster after <input type="number" min="1" max="30" data-f="stuckSec" value="${r.stuckSec}"> s of no hits and no steps toward it</div>
 			<div class="muted">It is then left alone for 20 s and the hunt picks another one. Under 3 s can give up on monsters you are still walking to.</div>
@@ -737,6 +972,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	}, { capture: true, signal: keyAbort.signal });
 
 	engine.subscribe((v) => { renderHud(v); renderFoot(v); if (win.isOpen() && tab === 'combat') paintStatus(v); });
+	// Buff timers count down: refresh the status lines once a second while the Combat tab is showing.
+	const statusTimer = setInterval(() => { if (win.isOpen() && tab === 'combat' && engine.isRunning()) paintStatus(engine.view()); }, 1000);
 
 	function open() {
 		syncCharacter();
@@ -750,6 +987,6 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	return {
 		open,
 		toggle() { if (win.isOpen()) win.hide(); else open(); },
-		dispose() { keyAbort.abort(); removeEventListener('resize', placeHud); hudHost.remove(); },
+		dispose() { clearInterval(statusTimer); keyAbort.abort(); removeEventListener('resize', placeHud); hudHost.remove(); },
 	};
 }

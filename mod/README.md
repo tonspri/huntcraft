@@ -1,4 +1,4 @@
-# Huntcraft v1.3.1
+# Huntcraft v1.5.1
 
 An in-game **Auto Combat** window for Ragnarok Offline. Set up the hunt inside the game, press **Save & Start**,
 and your character hunts the way you configured it. No launcher pages, no JSON files, no GM rights.
@@ -15,9 +15,10 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
 
 | Tab | What you set |
 |---|---|
-| Combat | Priority or Sequence rotation, basic attacks on/off, and your skills, with their icons: the character's skills are found by themselves (click one to add it, and a first setup is filled in for you); when each is used (on the target, on yourself in a fight, or "keep buff up"), a condition (target HP, your SP or HP, monsters around you) and a minimum time between uses. **Suggest Thief setup** fills in a starter rotation from the skills you have. |
+| Combat | Priority or Sequence rotation, basic attacks on/off, and your skills, with their icons: the character's skills are found by themselves (click one to add it, and a first setup is filled in for you); when each is used (on the target, on yourself in a fight, or "keep buff up"), a condition (target HP, your SP or HP, monsters around you) and a minimum time between uses. Your job is detected (shown next to "Your skills"), and **Suggest <job> setup** fills in a starter rotation for your job family from the skills you have. |
 | Hunting | **Roam the map** (keep walking toward the parts not visited lately, away from warps) or **hold position**. Tick the monsters to hunt on this map (the list comes from the server: what is alive there now); nothing ticked = all monsters. Defend against attackers. |
-| Recovery | Heal key and HP%, sitting down to rest when HP is low (teleporting away first if monsters are close), low-SP behaviour (keep basic attacks or pause), critical-HP stop (optionally teleport first), teleport when nothing is found for a while (the Teleport skill, an Infinite Flywing or Fly Wings, found by themselves), and when to give up on a target that can't be reached. |
+| Recovery | Heal key: pressed from one HP% until another, sitting down to rest when HP is low (teleporting away first if monsters are close), low-SP behaviour (keep basic attacks or pause), low HP: teleport away and rest (or stop, if you choose), teleport when nothing is found for a while (the Teleport skill, an Infinite Flywing or Fly Wings, found by themselves), and when to give up on a target that can't be reached. |
+| Loot | Nothing, ticked items or everything. The list shows what the monsters on this map drop (with drop rates); tick what you want. Ticked items go on your @alootid list while the hunt runs (if your account may use it); anything you want that still lies where a monster died is walked to and picked up. |
 | Profile | Settings are saved per character. Copy another character's settings, reset, change the start/stop key, window size and text size (Small to Largest), and put the badge back. |
 
 **Save** keeps the settings (and applies them to a running hunt). **Save & Start** saves and starts. **Stop** stops.
@@ -28,9 +29,9 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
   are not ticked, are outside the hunting area, or could not be reached are hidden from the game's "attack nearest",
   so the normal attack (with the client's own pathfinding) only goes for the right ones. They are back to normal
   the moment the hunt stops.
-- **Roaming.** When there is nothing to fight, the server walks you about 18 cells at a time toward the part of the
-  map you have not seen lately, with its own pathfinding, keeping clear of warp portals. In Hold mode it walks you
-  back to your spot instead.
+- **Roaming.** The hunt picks a goal across the map: the part not seen lately, a group of the monsters you
+  want there, or just a direction, keeping clear of warps. It fights what it meets on the way and then walks on toward
+  the same goal, so it does not circle the spot of the last kill. In Hold mode it walks you back to your spot instead.
 - **Teleports.** Teleport yourself whenever you like: the hunt notices the jump and carries on from where you land.
   Its own teleports use an Infinite Flywing, the Teleport skill (10 SP, from gear too) or one Fly Wing, done by the
   server the way the player could, and never on no-teleport maps.
@@ -39,7 +40,29 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
   cooldowns, SP, range and delays. A press only counts when the game confirms it (damage from that skill or SP spent);
   otherwise the skill waits a little and is tried again. In Sequence mode a skill that can't be used for 4 seconds is
   skipped. Buffs are refreshed when the server says they have run out (Enchant Poison, EDP, Poison React, Preserve,
-  Counter Instinct, Hallucination Walk and a few others), or after their duration otherwise.
+  Counter Instinct, Hallucination Walk, Two-Hand Quicken, Aura Blade, Concentration, Energy Coat, Blessing,
+  Increase AGI, Kyrie Eleison, Angelus, Over Thrust, Adrenaline Rush and others), or after their duration otherwise.
+- **Every job.** The Combat tab shows your job and suggests a setup for its family: Swordsman (Two-Hand Quicken,
+  Bash, Bowling Bash, Holy Cross…), Mage (Energy Coat, the bolts, Jupitel Thunder…), Archer (Concentration, Double
+  Strafe, Sharp Shooting…), Acolyte (Heal when HP is low, Blessing, Increase AGI, Kyrie Eleison, Holy Light…), Merchant
+  (Over Thrust, Adrenaline Rush, Mammonite…), Thief, Gunslinger and Ninja. Skills that use something up say so
+  (Mammonite costs zeny, Acid Terror uses an Acid Bottle). Renewal jobs too: Rune Knight, Royal Guard, Dragon
+  Knight, Imperial Guard, Warlock, Sorcerer, Arch Mage, Elemental Master, Ranger, Windhawk, Troubadour/Trouvere,
+  Arch Bishop, Sura, Cardinal, Inquisitor, Mechanic, Genetic, Meister, Biolo, Guillotine Cross, Shadow Chaser,
+  Shadow Cross, Abyss Chaser, Star Emperor, Soul Reaper, Sky Emperor, Soul Ascetic, Rebellion, Night Watch,
+  Kagerou/Oboro, Shinkiro/Shiranui, Summoner, Spirit Handler, Super and Hyper Novice. Their newest skills come
+  first; buffs are refreshed when the server says they ran out.
+- **Warp portals.** The server tells the hunt which cells around you a warp covers. Monsters within 6 cells of one
+  are left alone; if you get within 5 cells yourself, the hunt steps away, and teleports only if it can't get clear.
+- **Death.** The hunt uses the game's own death window: with a Token of Siegfried in your bag you get up where you
+  fell and the hunt teleports away and carries on; without one it returns you to your save point, sits you down and
+  stops, saying why.
+- **Loot.** See the Loot tab above. Picking up never happens while something is hitting you.
+- **Basic attacks between skills** on: a swing after every skill. Off (skills only): no basic attacks in the gaps;
+  each skill is pressed again and again, even on cooldown, until the game takes it. Basic attacks only happen when no
+  skill can be used at all (no SP, wrong weapon).
+- **Speed.** The hunt checks 10 times a second; loot is looked for the moment a monster dies; teleporting when
+  nothing is found can be set from 1 second.
 - **Gear.** Skills that need a certain weapon or ammo (Double Strafe: a Bow and Arrows; Sonic Blow: a Katar) are
   skipped while you don't hold it, and the Combat tab says so. After every skill the hunt goes straight back to
   attacking, so a skill that can't go off never leaves you standing.
@@ -54,13 +77,22 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
 Profile tab → **Copy diagnostics** copies what Huntcraft saw on its last skill tries (which Skill window it used, whether
 the game asked for a target click, the touch-targeting switch). Paste it into your report.
 
-## Limits in v1.3
+## Limits in v1.5
 
 - The skill **level** is the one set in your Skill window.
 - A **Support the author** button sits at the top of the window (it copies the link: the game window can't open pages).
 - **Ground skills** (Venom Dust, Abyss Square…) and **toggles** (Hiding, Cloaking) are not used yet.
-- **Support skills** are aimed at the monster by the game, so only Enchant Poison is supported, cast on you by the
-  server when it has run out (it checks your skill level, SP and that the buff is not already on).
+- **Support skills** are aimed at the monster by the game, so only these are supported, cast on you by the server:
+  Enchant Poison, Blessing, Increase AGI, Kyrie Eleison, Aspersio, Assumptio (when they have run out) and Heal (when
+  your HP is below the value you set, never at full HP). The server checks your skill level, SP and items.
+- Renewal Support skills cast on you by the server: Expiatio, Piety, Striking, Spell Enchanting, Zangetsu, the
+  Cardinal's Argutus Vita/Telum, Presens Acies, Religio, Benedictum, the Summoner's Arclouse Dash, Fresh Shrimp,
+  Tuna Party, and the Soul Ascetic's talismans.
+- **Loot pick-up** presses the game's pick-up button standing on the item's cell; with several items on one cell it may
+  pick up another one first. Monsters killed by someone else are not looted.
+- **Warps** are only known once you have been within 7 cells of them; a path the game picks for an attack could still
+  cross one far away.
+- Only the **Thief family and Swordsman** have been tested in game so far; the other setups are new in v1.4.0/v1.5.0.
 - Targeted skills use the client's touch-targeting mode while the hunt runs (restored when it stops). If the
   Mobile UI is turned off, targeted skills may wait for a click.
 - Don't run Auto-Hunt at the same time: turn one of them off.
@@ -76,12 +108,12 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 huntcraft/
 ├── mod.json
 ├── client/index.js                 entry: window, badge, Escape menu button
-├── client/engine-v1.3.1.js        the hunt: targets, skills, movement, recovery
-├── client/ui-v1.3.1.js            the Auto Combat window and the status panel
-├── client/launcher-v1.3.1.js      the badge
-├── client/skills-v1.3.1.json      skill catalog (target type, cooldown, cast time, duration, SP)
-├── client/badge-*-v1.3.1.png
-├── npc/huntcraft-v1.3.1.txt       the @huntcraft server script (bound at level 0)
+├── client/engine-v1.5.1.js        the hunt: targets, skills, movement, recovery
+├── client/ui-v1.5.1.js            the Auto Combat window and the status panel
+├── client/launcher-v1.5.1.js      the badge
+├── client/skills-v1.5.1.json      skill catalog (target type, cooldown, cast time, duration, SP)
+├── client/badge-*-v1.5.1.png
+├── npc/huntcraft-v1.5.1.txt       the @huntcraft server script (bound at level 0)
 └── data/texture/ui/esc_hcr_*.bmp   Escape menu buttons
 ```
 

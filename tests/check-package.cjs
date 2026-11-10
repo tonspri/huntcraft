@@ -38,6 +38,8 @@ check('skill catalog: parses, and the Thief skills it relies on are there', () =
 	assert.deepEqual(cat[46].w, [11]); // Double Strafe: a Bow
 	assert.deepEqual(cat[46].am, [1]); // and Arrows
 	assert.equal(cat[138].selfOk, 1); // Enchant Poison: cast on yourself by the server
+	assert.equal(cat[28].selfOk, 1); // Heal, when HP is low
+	assert(Object.values(cat).filter((c) => c.selfOk).length >= 20); // renewal Support skills too
 });
 
 check('npc: one level-0 command, balanced braces, every label used exists', () => {
@@ -54,15 +56,17 @@ check('npc: nothing a player could not do by hand', () => {
 	assert.deepEqual([...code.matchAll(/delitem ([^;]+);/g)].map((m) => m[1]), ['.@wid, 1']);
 	assert.deepEqual([...code.matchAll(/\bwarp ([^;]+);/g)].map((m) => m[1]), ['"Random", 0, 0']);
 	// SP is only taken as the Teleport skill's 10 SP.
-	assert.deepEqual([...code.matchAll(/\bheal ([^;]+);/g)].map((m) => m[1]), ['0, -10']);
-	// The only skill the server casts is a listed Support buff on the player, when it has run out.
+	assert.deepEqual([...code.matchAll(/(?<![.@\w])heal ([^;]+);/g)].map((m) => m[1]), ['0, -10']);
+	// The only skill the server casts is a listed Support skill on the player (a buff that has run out, or Heal).
 	assert.equal((code.match(/unitskilluseid/g) || []).length, 1);
 	assert.match(code, /unitskilluseid \.@me, \.@id, \.@lv, \.@me;/);
+	// Commands run with the player's own command rights (useatcmd), and only for the player's own @alootid list.
+	assert.deepEqual([...code.matchAll(/useatcmd ([^;]+);/g)].map((m) => m[1]), ['"@alootid reset"', '"@alootid +" + .@it']);
 });
 
 check('npc: commands that end the script on failure are guarded', () => {
 	// unitwalk refuses while a forced walk is pending: every walk clears it first.
-	assert.equal((code.match(/unitstopwalk \.@me, USW_FORCE_STOP;/g) || []).length, 3);
+	assert.equal((code.match(/unitstopwalk \.@me, USW_FORCE_STOP;/g) || []).length, 4);
 	// countitem on an unknown item id ends the script: wing checks go through S_Has (getitemname first).
 	assert.equal((code.match(/countitem\(/g) || []).length, 2); // S_Has and the ammo count after getequipid
 	assert.match(code, /S_Has:\s*if \(getitemname\(getarg\(0\)\) == "null"\) return 0;/);
