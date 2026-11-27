@@ -1,8 +1,8 @@
 // Huntcraft: an in-game Auto Combat window. Configure skills, hunting area, monsters and recovery inside the game,
 // press Save & Start, and the character hunts as configured. See README.md.
-import { createEngine, VERSION } from './engine-v1.5.7.js';
-import { createUI } from './ui-v1.5.7.js';
-import { badgeLauncher } from './launcher-v1.5.7.js';
+import { createEngine, VERSION } from './engine-v1.5.8.js';
+import { createUI } from './ui-v1.5.8.js';
+import { badgeLauncher } from './launcher-v1.5.8.js';
 
 export default async function init(parameters, api) {
 	if (api?.version !== 1) throw new Error('Huntcraft requires client API 1');

@@ -1,4 +1,4 @@
-// Huntcraft v1.5.7: the server half of the in-game Auto Combat window.
+// Huntcraft v1.5.8: the server half of the in-game Auto Combat window.
 // It answers the window's requests with "@@reply" lines (kept out of chat by the client):
 //   hello                 version and era
 //   scan <r>              monsters within r cells of the player: gid,class,x,y,hp%,aggro
@@ -26,7 +26,7 @@
 // Anything a player could not do by hand is refused: walking is ordinary walking on the current map, and the
 // self-buff checks the learned level, the buff not being active, SP and the usual cast rules (unitskilluseid).
 // Bound at level 0 so a normal player account can use it.
--	script	HuntcraftV157	-1,{
+-	script	HuntcraftV158	-1,{
 OnInit:
 	bindatcmd "huntcraft", strnpcinfo(3) + "::OnCmd", 0, 99;
 	// Items that restore HP / SP (the same ids on renewal and pre-renewal). Honey does both. Not used: Yggdrasil Berry/Seed, Royal Jelly (valuable), Ice Cream and Nice Sweet Potato (freeze/stun you).
@@ -48,7 +48,7 @@ OnCmd:
 	}
 
 	if (.@op$ == "hello") {
-		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.5.7|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
+		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.5.8|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
 		end;
 	}
 
@@ -315,7 +315,7 @@ OnCmd:
 		explode(.@w$, callsub(S_Wings), "|");
 		.@inf = atoi(.@w$[0]);
 		.@con = atoi(.@w$[1]);
-		// Your choice first (v1.5.7: the Infinite Flywing is no longer always first), then Infinite Flywing, Fly Wing, skill.
+		// Your choice first (v1.5.8: the Infinite Flywing is no longer always first), then Infinite Flywing, Fly Wing, skill.
 		.@how$ = "";
 		if (.@pref$ == "wing" && .@con > 0) .@how$ = "wing";
 		if (.@pref$ == "skill" && getskilllv(26) > 0 && Sp >= 10) .@how$ = "skill";
@@ -538,7 +538,7 @@ S_Has:
 
 // The status a buff skill puts on its caster, for "refresh when it runs out". -1: not tracked.
 S_BuffStatus:
-	// Generated (v1.5.7) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
+	// Generated (v1.5.8) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
 	switch (getarg(0)) {
 	case 8: return SC_ENDURE; // SM_ENDURE
 	case 10: return SC_SIGHT; // MG_SIGHT

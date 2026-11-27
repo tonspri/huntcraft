@@ -1,6 +1,6 @@
 {
   "name": "huntcraft",
-  "version": "1.5.7",
+  "version": "1.5.8",
   "author": "DaggerHashimoto",
   "description": "An in-game Auto Combat window: choose skills (priority or sequence), how to hunt (roam the whole map, or hold position), which monsters to hunt on each map, and recovery (Heal, healing and SP items it finds in your bag, low SP, critical-HP stop, teleport with the skill, an Infinite Flywing or Fly Wings it finds by itself). Save & Start from the game; settings are kept per character. Monsters you did not pick are left alone, roaming and stepping back use the server's pathfinding, and a skill counts only when the game confirms it. It detects your job and suggests a setup for every job family, renewal jobs included (third, expanded and fourth jobs). It keeps away from warp portals, uses a Token of Siegfried when you die (or returns you to your save point and stops), and picks up the loot you tick. Tested first with the Thief family and Swordsman. No GM rights needed.",
   "requires": {

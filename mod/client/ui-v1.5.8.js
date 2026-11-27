@@ -1,5 +1,5 @@
-// Huntcraft v1.5.7: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.5.7.js';
+// Huntcraft v1.5.8: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.5.8.js';
 
 const SUPPORT_URL = 'https://buymeacoffee.com/miisteryap';
 // Size choices, like Item Collection: the window in pixels and the text as a factor. Kept per browser.
@@ -57,7 +57,7 @@ const FAMILIES = {
 		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
 	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
 };
-// v1.5.7: renewal jobs.
+// v1.5.8: renewal jobs.
 const RENEWAL = {
 	swordman: [
 		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
@@ -542,11 +542,19 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	}
 
 	// ---------------------------------------------------------------- data from the server
-	async function refreshLearned(force) {
-		if (learned && !force) return;
+	// v1.5.8: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
+	// game refuses at once used to redraw the tab, which asked again at once: an endless loop that froze the game.)
+	let learnedBusy = null, learnedFailedAt = 0;
+	function refreshLearned(force) {
+		if (learned && !force) return Promise.resolve();
+		if (learnedBusy) return learnedBusy;
+		learnedBusy = refreshLearnedNow().finally(() => { learnedBusy = null; });
+		return learnedBusy;
+	}
+	async function refreshLearnedNow() {
 		const m = await engine.learnedSkills();
 		if (m) learned = m;
-		else flash('No answer from the server script');
+		else { learnedFailedAt = Date.now(); flash('No answer from the server script'); }
 		if (learned && !draft.combat.skills.length && !draft.savedAt && !autoFilled.has(charId)) {
 			autoFilled.add(charId);
 			autoSetup();
@@ -715,12 +723,12 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			<div class="row">${jobLine ? `<b class="job">${jobLine}</b>` : ''}<span class="muted">Found on this character. Click one to add it to the list above.</span>
 				<button class="mini" data-act="reloadSkills" title="Read your skills again">↻</button>
 				<button class="b gold" data-act="suggest" style="margin-left:auto">${suggestLabel}</button></div>
-			${learned ? (chips.length ? `<div class="skgrid">${chips.join('')}</div>` : '<div class="muted">Every skill you have is already in the list.</div>') : '<div class="muted">Reading your skills…</div>'}
+			${learned ? (chips.length ? `<div class="skgrid">${chips.join('')}</div>` : '<div class="muted">Every skill you have is already in the list.</div>') : learnedFailedAt ? '<div class="warn">No answer from the server script: is Huntcraft switched on, and did you press Apply &amp; restart after updating? Trying again every few seconds.</div>' : '<div class="muted">Reading your skills…</div>'}
 			<div class="muted" style="margin-top:6px">Skills are cast from your Skill window, at the level set there, so your hotbar stays as it is.
 			Ground skills and toggles (Hiding, Cloaking) are left out for now. Support skills marked ★ (Blessing, Increase AGI, Kyrie Eleison, Assumptio, Enchant Poison…) are cast on you by the server when they run out, and Heal when your HP is low.</div>`;
 		paintIcons(pane('combat'));
 		paintStatus(v);
-		if (!learned) refreshLearned(false);
+		if (!learned && Date.now() - learnedFailedAt > 5000) refreshLearned(false);
 	}
 
 	// Live, per skill: why it is skipped (gear), when it last went off, or why the last try failed.

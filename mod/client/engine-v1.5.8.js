@@ -1,4 +1,4 @@
-// Huntcraft v1.5.7: the hunt engine.
+// Huntcraft v1.5.8: the hunt engine.
 //
 // How a hunt works, all through the app's ordinary client API and the mod's own @huntcraft server script:
 //  - Targets. Once a second the server lists the monsters around the player (gid, kind, cell, HP%, whether it is
@@ -14,15 +14,15 @@
 //    Support buffs aimed at yourself (Enchant Poison) are asked of the server, which casts them only when the
 //    buff has run out.
 //  - Recovery. Healing key, low-SP behaviour, a critical-HP stop, optional teleport.
-//  - Portals (v1.5.7). The server lists the cells warps cover around you; monsters close to one are left alone, and
+//  - Portals (v1.5.8). The server lists the cells warps cover around you; monsters close to one are left alone, and
 //    if you get close yourself the hunt steps away (teleporting only when it can't get clear).
-//  - Death (v1.5.7). The game's own death window: a Token of Siegfried if you carry one, otherwise the save point,
+//  - Death (v1.5.8). The game's own death window: a Token of Siegfried if you carry one, otherwise the save point,
 //    where the hunt sits you down and stops, saying why.
-//  - Loot (v1.5.7). Ticked items go on your own @alootid list (with your own command rights); anything you want that
+//  - Loot (v1.5.8). Ticked items go on your own @alootid list (with your own command rights); anything you want that
 //    still lies where a monster died is walked to and picked up with the game's own pick-up button.
 // Everything is undone on Stop: friendly marks, the touch-targeting switch, the auto-target switch.
 
-export const VERSION = '1.5.7';
+export const VERSION = '1.5.8';
 export const PROFILE_PREFIX = 'profile-v1:';
 
 export const HOTBAR_ROWS = [
@@ -103,7 +103,7 @@ export function normalizeProfile(raw) {
 		combat: {
 			mode: c.mode === 'sequence' ? 'sequence' : 'priority',
 			// hybrid: skills + basic attacks; skills: skills only (never a basic attack); basic: basic attacks only.
-			// Profiles from before v1.5.7 only had basicAttack (off meant skills only).
+			// Profiles from before v1.5.8 only had basicAttack (off meant skills only).
 			spam: c.spam === 'always' ? 'always' : 'target',
 			attackMode: c.basicAttack === false && (c.attackMode === 'hybrid' || !c.attackMode) ? 'skills' : ['hybrid', 'skills', 'basic'].includes(c.attackMode) ? c.attackMode : 'hybrid',
 			basicAttack: true,
@@ -311,7 +311,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	let lastFailAt = 0;
 	let lowSp = false;
 	let lastHealAt = 0;
-	// v1.5.7: healing and SP items found in the bag ({ id, idx, amt, name }), Heal when learned.
+	// v1.5.8: healing and SP items found in the bag ({ id, idx, amt, name }), Heal when learned.
 	let potions = { hp: [], sp: [] };
 	let potionsAt = 0, spDrinking = false, lastSpItemAt = 0, lastHealSkillAt = 0;
 	const BAG_SLOT = 35; // an item not shown in the Inventory window goes on the hotbar's last slot to be used
@@ -344,7 +344,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	let touchWeEnabled = false;
 	let autoWeEnabled = false;
 	let aimSeenAt = 0;
-	// v1.5.7: portals, death, loot
+	// v1.5.8: portals, death, loot
 	const warpCells = new Map(); // map -> Set("x,y") of cells a warp (or touch NPC) covers, as the server reported
 	let portalAt = 0, portalBusy = false;
 	let warpEscape = { since: 0, tries: 0 };
@@ -685,7 +685,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			return true;
 		}
 		if (!castable(i)) return false;
-		if (s.use !== 'buff' && !spamAnywhere && !liveTarget(snap)) return false; // v1.5.7: attack skills only at a live monster
+		if (s.use !== 'buff' && !spamAnywhere && !liveTarget(snap)) return false; // v1.5.8: attack skills only at a live monster
 		if ((c?.t === 'A' || (c?.t === 'G' && !spamAnywhere)) && skillsOnly() && !snap.target) return false; // targeting happens in engageAndCast, never by attacking
 		if (c?.t === 'A') {
 			ensureTouchTargeting();
@@ -1199,7 +1199,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		if (g) return { why: 'gear', text: g };
 		if (!condOk(s, snap, target)) return { why: 'condition' };
 		if (!spEnough(s, snap)) return { why: 'sp', need: at(c?.sp, levelOf(s.id) || c?.m || 1) };
-		// v1.5.7 (author): pressed again and again, cooldown or not; the game takes it the moment it can (no countdown).
+		// v1.5.8 (author): pressed again and again, cooldown or not; the game takes it the moment it can (no countdown).
 		const nextAt = Math.max((rt.lastOk || 0) + (s.every || 0) * 1000, (rt.lastPress || 0) + SPAM_GAP, rt.backoff || 0);
 		const t = now();
 		return t >= nextAt ? 0 : { why: 'cooldown', ms: nextAt - t };
@@ -1873,7 +1873,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		await refreshPortal();
 		await scan();
 		clearInterval(timer);
-		timer = setInterval(tick, 100); // v1.5.7: 100 ms (looting and skill presses react faster)
+		timer = setInterval(tick, 100); // v1.5.8: 100 ms (looting and skill presses react faster)
 		setState('Searching', '');
 		tick();
 		return true;
