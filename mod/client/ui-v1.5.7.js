@@ -1,5 +1,5 @@
-// Huntcraft v1.5.1: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.5.1.js';
+// Huntcraft v1.5.7: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.5.7.js';
 
 const SUPPORT_URL = 'https://buymeacoffee.com/miisteryap';
 // Size choices, like Item Collection: the window in pixels and the text as a factor. Kept per browser.
@@ -25,12 +25,14 @@ const FAMILIES = {
 		['KN_BOWLINGBASH', 'attack'], ['KN_PIERCE', 'attack'], ['KN_SPEARSTAB', 'attack'], ['SM_BASH', 'attack']] },
 	mage: { name: 'Mage', pre: ['MG', 'WZ', 'SA', 'HW', 'PF', 'WL', 'SO', 'AG', 'EM'], setup: [
 		['MG_ENERGYCOAT', 'buff'],
+		['WZ_STORMGUST', 'attack', 'mobs_ge', 3], ['WZ_VERMILION', 'attack', 'mobs_ge', 3], ['WZ_METEOR', 'attack', 'mobs_ge', 3],
+		['WZ_HEAVENDRIVE', 'attack', 'mobs_ge', 2],
 		['WL_SOULEXPANSION', 'attack'], ['WL_HELLINFERNO', 'attack'], ['HW_NAPALMVULCAN', 'attack'], ['WZ_JUPITEL', 'attack'],
 		['WZ_EARTHSPIKE', 'attack'], ['MG_FIREBOLT', 'attack'], ['MG_COLDBOLT', 'attack'], ['MG_LIGHTNINGBOLT', 'attack'],
 		['MG_SOULSTRIKE', 'attack'], ['MG_NAPALMBEAT', 'attack']] },
 	archer: { name: 'Archer', pre: ['AC', 'HT', 'BA', 'DC', 'SN', 'CG', 'RA', 'MI', 'WM', 'WH', 'TR'], setup: [
 		['AC_CONCENTRATION', 'buff'], ['SN_SIGHT', 'buff'], ['SN_WINDWALK', 'buff'],
-		['RA_AIMEDBOLT', 'attack'], ['RA_ARROWSTORM', 'attack'], ['SN_SHARPSHOOTING', 'attack'], ['HT_BLITZBEAT', 'attack'],
+		['RA_AIMEDBOLT', 'attack'], ['RA_ARROWSTORM', 'attack'], ['AC_SHOWER', 'attack', 'mobs_ge', 3], ['SN_SHARPSHOOTING', 'attack'], ['HT_BLITZBEAT', 'attack'],
 		['BA_MUSICALSTRIKE', 'attack'], ['DC_THROWARROW', 'attack'], ['AC_DOUBLE', 'attack']] },
 	acolyte: { name: 'Acolyte', pre: ['AL', 'PR', 'MO', 'HP', 'CH', 'AB', 'SR', 'CD', 'IQ'], setup: [
 		['AL_HEAL', 'self', 'hp_le', 60],
@@ -55,7 +57,7 @@ const FAMILIES = {
 		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
 	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
 };
-// v1.5.1: renewal jobs.
+// v1.5.7: renewal jobs.
 const RENEWAL = {
 	swordman: [
 		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
@@ -451,6 +453,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			case 'diag': copyText(JSON.stringify(engine.diagnostics(), null, 1)).then((ok) => { el.textContent = ok ? 'Copied!' : 'Could not copy'; setTimeout(() => { el.textContent = 'Copy diagnostics'; }, 3000); }); break;
 			case 'resetBadge': onResetBadge(); flash('The badge is back by RODEX'); break;
 			case 'tpCheck': engine.refreshTpInfo().then(() => renderTab()); break;
+			case 'potCheck': engine.refreshPotions().then(() => renderTab()); break;
 		}
 	}
 	function confirmReset(el) {
@@ -480,7 +483,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		const h = draft.hunt, r = draft.recovery;
 		switch (f) {
 			case 'mode': draft.combat.mode = el.value; break;
-			case 'basic': draft.combat.basicAttack = el.checked; break;
+			case 'attackMode': draft.combat.attackMode = el.value; draft.combat.basicAttack = el.value === 'hybrid'; break;
+			case 'spam': draft.combat.spam = el.value; break;
 			case 'on': s.on = el.checked; break;
 			case 'use': s.use = el.value; break;
 			case 'cond': s.cond = el.value; if (s.cond === 'mobs_ge' && !s.val) s.val = 3; if ((s.cond === 'thp_ge' || s.cond === 'thp_le' || s.cond === 'sp_ge' || s.cond === 'hp_le') && !s.val) s.val = 50; break;
@@ -508,6 +512,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				break;
 			}
 			case 'healKey': r.healKey = el.value.trim().toUpperCase(); break;
+			case 'healItems': r.healItems = el.checked; break;
+			case 'spItems': r.spItems = el.checked; break;
 			case 'tpPref': r.tpPref = el.value; break;
 			case 'healHp': r.healHp = num(); break;
 			case 'healCd': r.healCd = num(); break;
@@ -531,7 +537,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			default: return;
 		}
 		dirty = true;
-		if (['critAction', 'mode', 'basic', 'use', 'cond', 'huntMode', 'mob', 'idleTp', 'healKey', 'stuckSec', 'lootMode', 'lootItem'].includes(f)) renderTab();
+		if (['critAction', 'mode', 'attackMode', 'spam', 'use', 'cond', 'huntMode', 'mob', 'idleTp', 'healKey', 'stuckSec', 'lootMode', 'lootItem'].includes(f)) renderTab();
 		renderFoot(engine.view());
 	}
 
@@ -609,8 +615,10 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		for (const s of list) if (catalog[s.id]?.t === 'S' && s.use === 'attack') s.use = 'self';
 		if (!list.length) { if (quiet) return false; return genericSetup(false); }
 		draft.combat.skills = list;
+		const caster = F === FAMILIES.mage && list.some((e) => e.use === 'attack');
+		if (caster) { draft.combat.attackMode = 'skills'; draft.combat.basicAttack = false; }
 		if (quiet) dirty = true; else changed();
-		flash(`${quiet ? 'Found' : 'Suggested'} ${list.length} skills — check them, then Save`);
+		flash(`${quiet ? 'Found' : 'Suggested'} ${list.length} skills${caster ? ', Skills only' : ''} — check them, then Save`);
 		return true;
 	}
 
@@ -684,13 +692,23 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			}
 		}
 		pane('combat').innerHTML = `
+			<h4>How to attack</h4>
+			<div class="cards" style="grid-template-columns:1fr 1fr 1fr">
+				<label class="card"><input type="radio" name="am" data-f="attackMode" value="hybrid" ${c.attackMode === 'hybrid' ? 'checked' : ''} hidden><b>⚔ Skills + basic attacks</b>
+					<span class="muted">Skills when ready, basic attacks in between. For fighters and archers.</span></label>
+				<label class="card"><input type="radio" name="am" data-f="attackMode" value="skills" ${c.attackMode === 'skills' ? 'checked' : ''} hidden><b>✨ Skills only</b>
+					<span class="muted">Skills pressed again and again until the game takes them: never a basic attack, never walking up to hit. For Mages and other casters.</span></label>
+				<label class="card"><input type="radio" name="am" data-f="attackMode" value="basic" ${c.attackMode === 'basic' ? 'checked' : ''} hidden><b>🗡 Basic attacks only</b>
+					<span class="muted">Attack skills are not used (buffs and Heal still are).</span></label>
+			</div>
 			<h4>Rotation</h4>
 			<div class="row"><label><input type="radio" name="mode" data-f="mode" value="priority" ${c.mode === 'priority' ? 'checked' : ''}> Priority</label>
-				<span class="muted">use the first skill in the list that is ready</span></div>
+				<span class="muted">cast the first skill in the list that is ready</span></div>
 			<div class="row"><label><input type="radio" name="mode" data-f="mode" value="sequence" ${c.mode === 'sequence' ? 'checked' : ''}> Sequence</label>
-				<span class="muted">use them in order, each after the last one went off</span></div>
-			<div class="row"><label><input type="checkbox" data-f="basic" ${c.basicAttack ? 'checked' : ''}> Basic attacks between skills</label>
-				<span class="muted">${c.basicAttack ? 'swing again right after every skill' : 'skills only: each skill is pressed again and again, even on cooldown, until the game takes it; basic attacks only when no skill can be used'}</span></div>
+				<span class="muted">in list order: the next skill is pressed until it goes off; one that can't be used right now (SP, its condition, weapon) is passed over this round</span></div>
+			<div class="row">Spam skills <select data-f="spam"><option value="target" ${c.spam !== 'always' ? 'selected' : ''}>while attacking a monster</option><option value="always" ${c.spam === 'always' ? 'selected' : ''}>all the time, even with no monster around</option></select></div>
+			${c.spam === 'always' ? '<div class="muted">With no monster around, your ground and self attack skills (Storm Gust, Magnum Break…) keep going where you stand, and the hunt does not teleport away: for staying in one spot (Hold mode). Targeted skills still wait for a monster.</div>' : ''}
+			${c.attackMode === 'skills' ? '<div class="muted">Skills only: it targets a monster only when a skill can be cast, keeps that target while waiting for cooldowns or SP, and sits down to recover SP when no skill can be paid for.</div>' : ''}
 			<h4>Skills (top = highest priority)</h4>
 			${c.skills.length ? `<table><tr><th></th><th>Skill</th><th>Use</th><th>When</th><th title="Minimum seconds between uses">Every</th><th></th></tr>${rows}</table>` : `<div class="muted">No skills yet: click one of your skills below, or press "${suggestLabel}". With no skills Huntcraft fights with basic attacks.</div>`}
 			<h4>Your skills</h4>
@@ -807,6 +825,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		if (!list && !refreshDrops.started) { refreshDrops.started = true; refreshDrops().finally(() => { refreshDrops.started = false; }); }
 	}
 
+	let potsAsked = false;
 	function renderRecovery() {
 		const r = draft.recovery;
 		const v = engine.view();
@@ -816,23 +835,32 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			? (rowKeys.includes(r.healKey) ? ' <span class="warn">this key is on the skill row</span>' : ' <span class="ok">hotbar key</span>')
 			: ' <span class="muted">sent as a key press (a key you bound yourself)</span>';
 		const chip = (yes, text) => `<span class="chip ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✕'} ${esc(text)}</span>`;
+		const pots = v.potions || { hp: [], sp: [] };
+		const bagChips = (list, none) => (list.length ? list.map((p) => chip(true, `${p.name || 'item ' + p.id} ×${p.amt}`)).join('') : chip(false, none));
+		const healLearned = learned?.get(28) || 0;
+		if (!potsAsked) { potsAsked = true; engine.refreshPotions().then(() => { if (tab === 'recovery') renderTab(); }); }
 		const tpLine = !tp ? '<span class="muted">Checking what you can teleport with…</span>'
 			: `<div class="chips">${chip(tp.skill > 0, `Teleport skill${tp.skill > 0 ? ` Lv ${tp.skill}` : ''}`)}${chip(tp.infinite, 'Infinite Flywing')}${chip(tp.wings > 0, `Fly Wings ×${tp.wings}`)}</div>
 				${tp.blocked ? '<div class="warn">This map does not allow teleporting.</div>' : tp.skill > 0 || tp.infinite || tp.wings > 0 ? '' : '<div class="warn">Nothing to teleport with: the hunt keeps roaming instead.</div>'}`;
 		if (!tp) engine.refreshTpInfo().then((x) => { if (x && tab === 'recovery') renderTab(); });
 		pane('recovery').innerHTML = `
 			<h4>Healing</h4>
-			<div class="row">Press key <input type="text" data-f="healKey" value="${esc(r.healKey)}" placeholder="off" style="width:44px" title="A hotbar key (F1–F9, 1–9, Q–O, A–L) or any key you bound to a potion">
-				when HP ≤ <input type="number" min="1" max="99" data-f="healHp" value="${r.healHp}">%, and keep pressing it until HP ≥ <input type="number" min="5" max="100" data-f="healUntil" value="${r.healUntil}">%${healNote}</div>
-			<div class="muted">It presses as fast as the game accepts (potions and heal skills have their own delay).</div>
+			<div class="row">When HP ≤ <input type="number" min="1" max="99" data-f="healHp" value="${r.healHp}">%, heal until HP ≥ <input type="number" min="5" max="100" data-f="healUntil" value="${r.healUntil}">% with what you have:</div>
+			<div class="row"><div class="chips">${healLearned ? chip(true, `Heal Lv ${healLearned}`) : ''}${bagChips(pots.hp, 'no healing items in your bag')}</div><button class="mini" data-act="potCheck" title="Check the bag again">↻</button></div>
+			<div class="row"><label><input type="checkbox" data-f="healItems" ${r.healItems ? 'checked' : ''}> Use healing items from your bag</label>
+				<span class="muted">(Heal first when you have it; then the item you carry most of)</span></div>
+			<div class="row">Otherwise press key <input type="text" data-f="healKey" value="${esc(r.healKey)}" placeholder="off" style="width:44px" title="Only needed for something Huntcraft does not find by itself">${healNote}</div>
 			<h4>Low SP</h4>
+			<div class="row"><div class="chips">${bagChips(pots.sp, 'no SP items in your bag')}</div></div>
+			<div class="row"><label><input type="checkbox" data-f="spItems" ${r.spItems ? 'checked' : ''}> Drink SP items from your bag at SP ≤ the value below, until SP ≥ the resume value</label></div>
 			<div class="row">At SP ≤ <input type="number" min="0" max="95" data-f="spLow" value="${r.spLow}">%
 				<select data-f="spMode"><option value="basic" ${r.spMode === 'basic' ? 'selected' : ''}>keep fighting with basic attacks</option><option value="pause" ${r.spMode === 'pause' ? 'selected' : ''}>pause combat</option></select>
 				until SP ≥ <input type="number" min="1" max="100" data-f="spResume" value="${r.spResume}">%</div>
+			${draft.combat.attackMode === 'skills' ? '<div class="muted">You attack with skills only (Combat tab), so at low SP, or when no attack skill can be paid for, it sits down to recover instead.</div>' : ''}
 			<h4>Teleport</h4>
 			<div class="row">${tpLine}<button class="mini" data-act="tpCheck" title="Check again">↻</button></div>
-			<div class="row">Use first <select data-f="tpPref"><option value="skill" ${r.tpPref === 'skill' ? 'selected' : ''}>the Teleport skill (10 SP)</option><option value="wing" ${r.tpPref === 'wing' ? 'selected' : ''}>Fly Wings</option></select>
-				<span class="muted">An Infinite Flywing is always used first.</span></div>
+			<div class="row">Use first <select data-f="tpPref"><option value="infinite" ${r.tpPref === 'infinite' ? 'selected' : ''}>an Infinite Flywing</option><option value="wing" ${r.tpPref === 'wing' ? 'selected' : ''}>Fly Wings</option><option value="skill" ${r.tpPref === 'skill' ? 'selected' : ''}>the Teleport skill (10 SP)</option></select>
+				<span class="muted">When that runs out, the others are used.</span></div>
 			<div class="row"><label><input type="checkbox" data-f="idleTp" ${r.idleTp ? 'checked' : ''}> Teleport when nothing is found for</label>
 				<input type="number" min="1" max="120" data-f="idleTpSec" value="${r.idleTpSec}"> s</div>
 			<div class="muted">Teleporting yourself is fine too: the hunt follows you and carries on from where you land.</div>

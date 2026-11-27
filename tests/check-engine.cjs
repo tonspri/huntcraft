@@ -66,6 +66,7 @@ function fakeGame() {
 		if (op === 'tpinfo') return `OK|0|${g.sp}|0|${g.wings}|0`;
 		if (op === 'teleport') { if (!g.wings) return 'NO|nothing'; g.wings--; g.teleports++; g.pos = [g.pos[0] + 60, g.pos[1] + 40]; return 'OK|wing'; }
 		if (op === 'halt') return 'OK';
+		if (op === 'potions') return 'OK|' + (g.bag || []).map((b) => `${b.k},${b.id},${b.idx},${b.amt},${b.name};`).join('');
 		if (op === 'sit') { g.sitting = true; return 'OK|1'; }
 		if (op === 'stand') { g.sitting = false; return 'OK|0'; }
 		if (op === 'selfbuff') { g.selfbuffs.push(Number(a[0])); g.sp -= 20; return `OK|${a[0]}|${a[1]}`; }
@@ -84,7 +85,7 @@ function fakeGame() {
 		components: { current: () => [{ name: 'SkillList', root: { querySelector(sel) { const m = /data-index="([0-9]+)"/.exec(sel); if (!m || !g.learned.has(Number(m[1]))) return null; return { dispatchEvent(ev) { if (ev.type === 'dblclick') { g.casts.push(Number(m[1])); g.sp -= 10; } return true; } }; } } }] },
 		actions: {
 			perform(name, p) {
-				if (name === 'shortcut:assign') { if (!g.learned.has(p.id)) return false; g.hotbar.set(p.slot, p.id); return true; }
+				if (name === 'shortcut:assign') { if (p.kind === 'item') { g.hotbar.set(p.slot, 'item:' + p.id); return true; } if (!g.learned.has(p.id)) return false; g.hotbar.set(p.slot, p.id); return true; }
 				if (name === 'shortcut') { g.pressed.push(p.index); return true; }
 				return false;
 			},
@@ -107,7 +108,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
 	const engineMod = await import(pathToFileURL(path.join(TMP, `engine-v${V}.js`)).href);
 	const catalog = require(path.join(MOD, 'client', `skills-v${V}.json`)).skills;
-	const { createEngine, normalizeProfile, defaultProfile, slotForKey, skillKind, gearProblem } = engineMod;
+	const { createEngine, normalizeProfile, defaultProfile, slotForKey, skillKind, gearProblem, cellToScreen } = engineMod;
 	let passed = 0;
 	const ok = (cond, msg) => { assert.ok(cond, msg); passed++; };
 
@@ -313,7 +314,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		clearInterval(hits0);
 		ok(!g.casts.includes(46), 'Double Strafe not tried with a dagger');
 		ok(/needs a Bow.*you hold a Dagger/.test(e.view().skillStatus[0].gear), 'the window says why: ' + e.view().skillStatus[0].gear);
-		ok(g.attacks > before, 'basic attacks off, yet it keeps attacking instead of standing still');
+		// Skills only never falls back to basic attacks (the author's rule); it waits and says why.
+		ok(g.attacks === before, 'skills only with the wrong weapon: no basic attacks (' + (g.attacks - before) + ')');
+		ok(/Double Strafe needs a Bow/.test(e.view().reason), 'and says what is missing: ' + e.view().reason);
 		const hits = setInterval(() => g.emit('combat:damage', { source: g.me, target: 1, amount: 100, skill: 0, own: true, by: 'me' }), 500); // our swings land
 		g.gear = { w: 11, at: 1, ac: 500 }; // bow and arrows
 		await tick(5600); // gear is read every 5 s
@@ -601,7 +604,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		const heal = skillKind(catalog[28]), bless = skillKind(catalog[34]), kyrie = skillKind(catalog[73]), sanct = skillKind(catalog[70]);
 		ok(heal.usable && heal.natural === 'self', 'Heal: usable, used on yourself in a fight');
 		ok(bless.usable && bless.natural === 'buff' && kyrie.usable && skillKind(catalog[29]).usable && skillKind(catalog[361]).usable, 'Blessing, Kyrie, Increase AGI, Assumptio: kept up as server-cast buffs');
-		ok(!sanct.usable, 'Sanctuary (ground) still not supported');
+		ok(!sanct.usable, 'Sanctuary (ground, no damage) is not used as an attack');
 		ok(skillKind(catalog[19]).natural === 'attack' && skillKind(catalog[60]).natural === 'buff' && skillKind(catalog[157]).natural === 'buff', 'Fire Bolt on target, Two-Hand Quicken and Energy Coat as buffs');
 	}
 	{
@@ -824,11 +827,12 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(await e.start(prof), 'skills-only hunt starts');
 		await tick(400);
 		const attacks0 = g.attacks;
-		await tick(2200);
-		ok(presses.length >= 5 && g.casts.includes(136), `pressed again and again until the game took it (${presses.length} presses, cast ${g.casts.filter((x) => x === 136).length}×)`);
+		await tick(4200);
+		// (author): spammed, cooldown or not.
+		ok(presses.length >= 5 && g.casts.includes(136), `pressed until the game took it (${presses.length} presses, cast ${g.casts.filter((x) => x === 136).length}×)`);
 		ok(g.attacks - attacks0 <= 1, 'no basic attacks in the gaps (' + (g.attacks - attacks0) + ')');
 		const gaps = presses.slice(1, 5).map((p, i) => p - presses[i]);
-		ok(gaps.every((d) => d < 800), 'a refused press is tried again within a moment: ' + gaps.join(', ') + ' ms');
+		ok(gaps.every((d) => d >= 100 && d < 600), 'a refused press is pressed again right away (spam): ' + gaps.join(', ') + ' ms');
 		e.stop('Stopped'); e.dispose();
 	}
 	{
@@ -914,6 +918,360 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(g.requests.filter((r) => r === 'nearest').length === nearestBefore, 'without planning again from the kill spot');
 		e.stop('Stopped'); e.dispose();
 	}
+
+	// --- teleports that do not move you: stop after two, never burn wings
+	{
+		const { g, api } = fakeGame();
+		const orig = api.server.request;
+		let asked = 0;
+		api.server.request = async (cmd, text) => {
+			if (text.startsWith('teleport')) { asked++; g.wings--; return 'OK|wing'; } // "done", but the character never moves
+			return orig(cmd, text);
+		};
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTpSec = 1; prof.recovery.restOn = false;
+		ok(await e.start(prof), 'missed-teleport hunt starts');
+		await tick(9000);
+		ok(asked >= 2 && asked <= 3, 'stopped asking after the teleports did not move us (' + asked + ' asked, ' + g.wings + ' wings left of 5)');
+		ok(/did not move you/.test(e.view().reason) || e.diagnostics().events.some((x) => x.ev === 'teleport-missed'), 'and says why: ' + e.view().reason);
+		e.stop('Stopped'); e.dispose();
+	}
+	{
+		const npc = fs.readFileSync(path.join(MOD, 'npc', `huntcraft-v${V}.txt`), 'utf8').replace(/\/\/[^\n]*/g, '');
+		const tp = npc.slice(npc.indexOf('if (.@op$ == "teleport")'), npc.indexOf('if (.@op$ == "gear")'));
+		ok(!tp.includes('consumeitem') && tp.includes('warp "Random", 0, 0;'), 'the server teleports wings itself (no item script that waits for the client)');
+	}
+
+	// --- Skills only, against a Mage simulation that behaves like the real client and server:
+	//  attackNearest() focuses AND orders a melee attack (at once when adjacent, queued behind a walk otherwise);
+	//  a queued attack is sent when the walk ends (a cast ends it); a client movement step clears the queue;
+	//  skills have a cast time, an after-cast delay and an SP cost, and are refused while those run.
+	const mage = (opts) => {
+		const { g, api } = fakeGame();
+		g.learned = new Map(opts.skills.map((id) => [id, 10]));
+		g.sp = opts.sp ?? 300; g.maxSp = 300;
+		g.melee = 0; g.queued = null; g.walking = false; g.castUntil = 0; g.readyAt = {}; g.castLog = []; g.refused = 0; g.moveRequests = 0;
+		const SK = opts.spec;
+		const d = (m) => Math.max(Math.abs(m.x - g.pos[0]), Math.abs(m.y - g.pos[1]));
+		const snap0 = api.snapshot;
+		api.snapshot = () => { const o = snap0(); return { ...o, player: o.player && { ...o.player, action: Date.now() < g.castUntil ? 12 : 4 }, movement: { requests: g.moveRequests, active: true }, camera: { direction: 0 } }; }; // action 12 = casting, as the client shows it
+		api.actions.attackNearest = () => {
+			let t = g.focus && g.mobs.get(g.focus) && !g.friendly.has(g.focus) ? g.mobs.get(g.focus) : null;
+			if (!t) t = [...g.mobs.values()].filter((m) => !g.friendly.has(m.gid)).sort((a, b) => d(a) - d(b))[0];
+			if (!t) return false;
+			g.focus = t.gid; g.attacks++;
+			if (d(t) < 2) g.melee++; // adjacent: the attack goes out at once
+			else { g.queued = t.gid; g.walking = true; } // walk there, attack queued
+			return true;
+		};
+		api.movement = { register: () => ({ begin() { g.queued = null; g.moveRequests++; return true; }, update: () => true, end() {}, dispose() {} }) };
+		api.components.current = () => [{ name: 'SkillList', root: { querySelector(sel) {
+			const m = /data-index="([0-9]+)"/.exec(sel);
+			const id = m && Number(m[1]);
+			if (!id || !g.learned.has(id)) return null;
+			return { dispatchEvent(ev) {
+				if (ev.type !== 'dblclick') return true;
+				const sk = SK[id];
+				const tgt = g.mobs.get(g.focus);
+				const now = Date.now();
+				g.castLog.push({ id, at: now });
+				if (!tgt || now < g.castUntil || now < (g.readyAt[id] || 0) || g.sp < sk.sp) { g.refused++; return true; }
+				if (g.walking) { g.walking = false; if (g.queued) { g.melee++; g.queued = null; } } // the cast ends the walk
+				g.castUntil = now + sk.ct;
+				setTimeout(() => {
+					g.castUntil = 0;
+					g.readyAt[id] = Date.now() + sk.delay;
+					const t2 = g.mobs.get(tgt.gid);
+					if (!t2) return; // the target died or left during the cast: it fails, no SP spent
+					g.sp -= sk.sp; g.casts.push(id); t2.hp -= sk.dmg;
+					g.emit('combat:damage', { source: g.me, target: t2.gid, amount: 300, skill: id, own: true, by: 'me' });
+					if (t2.hp <= 0) { g.mobs.delete(t2.gid); if (g.focus === t2.gid) g.focus = null; }
+				}, sk.ct);
+				return true;
+			} };
+		} } }];
+		return { g, api };
+	};
+	const FB = 19, CB = 14, SS = 13;
+	const skillsOnlyProfile = (skills, mode = 'sequence') => {
+		const prof = defaultProfile();
+		prof.recovery.idleTp = false; prof.recovery.restOn = true;
+		prof.combat.attackMode = 'skills'; prof.combat.mode = mode;
+		prof.combat.skills = skills.map((id) => ({ id, use: 'attack', cond: 'always', val: 0, every: 0, on: true }));
+		return prof;
+	};
+	// The old behaviour, for contrast: what the simulation counts when targeting is done by attacking.
+	{
+		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 300, delay: 900, sp: 20, dmg: 40 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 200 });
+		const e = createEngine(api, { catalog });
+		const prof = skillsOnlyProfile([FB]); prof.combat.attackMode = 'hybrid';
+		ok(await e.start(prof), 'contrast: Skills + basic attacks starts');
+		await tick(2500);
+		ok(g.melee >= 1, 'contrast: with basic attacks on, the simulation does swing (' + g.melee + '), so it can tell');
+		e.stop('Stopped'); e.dispose();
+	}
+	// 1. Mage, only Fire Bolt, Sequence: casts, waits through the delay without a swing, casts again when eligible.
+	{
+		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 300, delay: 900, sp: 20, dmg: 40 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 80 });
+		g.mobs.set(2, { gid: 2, cls: 1002, x: 107, y: 103, hp: 80 });
+		const e = createEngine(api, { catalog });
+		ok(await e.start(skillsOnlyProfile([FB])), '1. Mage with only Fire Bolt (Sequence) starts');
+		await tick(6500);
+		const casts = g.casts.filter((x) => x === FB).length;
+		ok(casts >= 4, `1. Fire Bolt cast again and again (${casts}×) ` + JSON.stringify({ st: e.view().state, why: e.view().reason, ss: e.view().skillStatus, ev: e.diagnostics().events.slice(-10), focus: g.focus, mobs: [...g.mobs.keys()], fr: [...g.friendly], refused: g.refused, log: g.castLog.length, sp: g.sp }));
+		ok(g.melee === 0, '1. not a single basic attack (' + g.melee + ')');
+		ok(g.refused >= casts, `1. pressed through the delay (spam): ${g.refused} refused presses for ${casts} casts`);
+		ok(!g.mobs.has(1) && !g.mobs.has(2), '1. both monsters killed with Fire Bolt alone');
+		ok(!e.diagnostics().events.some((x) => x.ev === 'retarget'), '1. no target switching while waiting');
+		e.stop('Stopped'); e.dispose();
+	}
+	// 2. Several spells with different cooldowns (Priority): each cast when it is ready, none spammed, no swings.
+	{
+		const { g, api } = mage({ skills: [CB, FB, SS], spec: { [CB]: { ct: 250, delay: 1600, sp: 20, dmg: 20 }, [FB]: { ct: 250, delay: 900, sp: 20, dmg: 20 }, [SS]: { ct: 200, delay: 500, sp: 15, dmg: 10 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 400 });
+		const e = createEngine(api, { catalog });
+		ok(await e.start(skillsOnlyProfile([CB, FB, SS], 'priority')), '2. Mage with three bolts (Priority) starts');
+		await tick(5000);
+		const n = (id) => g.casts.filter((x) => x === id).length;
+		ok(n(CB) >= 2 && n(FB) >= 2 && n(SS) >= 1, `2. every spell used as it comes off its delay: Cold ${n(CB)}, Fire ${n(FB)}, Soul Strike ${n(SS)}`);
+		ok(g.melee === 0, '2. no basic attacks (' + g.melee + ')');
+
+		e.stop('Stopped'); e.dispose();
+	}
+	// 3. Every spell on cooldown: wait, say so, keep the target, no swing. A delay the catalog doesn't know is learned
+	// (a few short probes the first time); after that the delay is waited out without pressing.
+	{
+		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 3000, sp: 20, dmg: 10 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 900 });
+		const e = createEngine(api, { catalog });
+		ok(await e.start(skillsOnlyProfile([FB])), '3. long-delay hunt starts');
+		await tick(8000); // learning
+		const refused0 = g.refused, casts0 = g.casts.length, attacks0 = g.attacks;
+		const seen = [];
+		const t0 = Date.now();
+		while (Date.now() - t0 < 6500) { seen.push(e.view().state + ' | ' + e.view().reason); await tick(100); }
+		const casts = g.casts.length - casts0, refused = g.refused - refused0;
+		ok(casts >= 2 && refused >= casts, `3. cast the moment it is ready, pressed all through the delay (${casts} casts, ${refused} refused presses in 6.5 s)`);
+		ok(g.melee === 0 && g.attacks === attacks0, '3. no basic attack and no re-targeting while waiting');
+		ok(!seen.some((x) => /waiting for Fire Bolt \(\d/.test(x)), '3. no cooldown countdown shown: ' + (seen.find((x) => /waiting for/.test(x)) || 'none'));
+		ok(g.focus === 1 && !g.friendly.has(1), '3. the target is kept');
+		e.stop('Stopped'); e.dispose();
+	}
+	// 4. Insufficient SP: no swing; sits down to recover, and says why.
+	{
+		const { g, api } = mage({ skills: [FB], sp: 10, spec: { [FB]: { ct: 200, delay: 900, sp: 20, dmg: 10 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 110, y: 100, hp: 500 });
+		const e = createEngine(api, { catalog });
+		const prof = skillsOnlyProfile([FB]);
+		ok(await e.start(prof), '4. low-SP hunt starts');
+		await tick(1200);
+		ok(g.melee === 0 && g.casts.length === 0 && g.attacks === 0, '4. not enough SP for Fire Bolt: no cast, no basic attack');
+		ok(g.sitting === true && /Resting|Recovering SP/.test(e.view().state), '4. sits down to recover: ' + e.view().state + ' — ' + e.view().reason);
+		g.sp = 280; // recovered
+		await tick(1500);
+		ok(g.casts.length >= 1 && g.melee === 0, '4. casts again once SP is back (' + g.casts.length + ')');
+		e.stop('Stopped'); e.dispose();
+	}
+	// 5. The target dies (someone else) during the cast: not counted as a failure; the next one is cast at.
+	{
+		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 900, delay: 600, sp: 20, dmg: 100 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 100 });
+		const e = createEngine(api, { catalog });
+		ok(await e.start(skillsOnlyProfile([FB])), '5. target-loss hunt starts');
+		await tick(400); // casting at monster 1
+		g.mobs.delete(1); if (g.focus === 1) g.focus = null; // killed by someone else mid-cast
+		g.mobs.set(2, { gid: 2, cls: 1002, x: 106, y: 102, hp: 100 });
+		await tick(3000);
+		const st = e.view().skillStatus[0];
+		ok(!g.mobs.has(2) && g.melee === 0, '5. the next monster is cast at and killed, no swing');
+		ok((st.fails || 0) === 0 && !/did not go off/.test(st.lastFail || ''), '5. the lost cast is not counted as a failure: ' + JSON.stringify(st));
+		e.stop('Stopped'); e.dispose();
+	}
+	// 6. Movement while waiting: the monster walks off during the delay; no walking after it, no attack order; the
+	// next cast goes to it when ready (the client walks into cast range by itself).
+	{
+		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 2000, sp: 20, dmg: 10 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 500 });
+		const e = createEngine(api, { catalog });
+		ok(await e.start(skillsOnlyProfile([FB])), '6. moving-target hunt starts');
+		await tick(700);
+		const walks0 = g.walks.length, attacks0 = g.attacks, moves0 = g.moveRequests, casts0 = g.casts.length;
+		g.mobs.get(1).x = 109; // it walks away while we wait
+		await tick(1000);
+		ok(g.walks.length === walks0 && g.attacks === attacks0 && g.moveRequests === moves0, '6. while waiting: no walk, no attack order, no step (your own moves are free)');
+		await tick(2500); // (this delay is still being learned: a probe or two first)
+		ok(g.casts.length > casts0 && g.melee === 0, '6. cast again at it when the delay was over, no swing');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Adjacent monster with nothing targeted: a step back before targeting, so the client does not swing at once.
+	{
+		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 600, sp: 20, dmg: 50 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
+		api.movement = { register: () => ({ begin(x) { g.queued = null; g.moveRequests++; g.pos = [g.pos[0] + (x < 0 ? -2 : 2), g.pos[1]]; return true; }, update: () => true, end() {}, dispose() {} }) };
+		const e = createEngine(api, { catalog });
+		ok(await e.start(skillsOnlyProfile([FB])), 'adjacent-monster hunt starts');
+		await tick(2500);
+		ok(g.melee === 0 && g.casts.length >= 1, 'a monster right next to you: stepped back, targeted, cast, no swing (' + g.melee + ' swings)');
+		e.stop('Stopped'); e.dispose();
+	}
+	// 7. Physical and hybrid classes keep their attacks; Basic attacks only uses no attack skill.
+	{
+		const { g, api } = fakeGame();
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false; prof.combat.attackMode = 'basic';
+		prof.combat.skills = [{ id: 136, use: 'attack', cond: 'always', val: 0, every: 0, on: true }];
+		ok(await e.start(prof), '7. Basic attacks only starts');
+		await tick(1800);
+		ok(g.attacks >= 2 && !g.casts.includes(136), '7. Basic attacks only: swings, no attack skill (' + g.attacks + ')');
+		e.stop('Stopped'); e.dispose();
+	}
+	{
+		const { g, api } = fakeGame();
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false;
+		prof.combat.skills = [{ id: 136, use: 'attack', cond: 'always', val: 0, every: 0, on: true }];
+		ok(normalizeProfile(prof).combat.attackMode === 'hybrid', '7. a default profile is Skills + basic attacks');
+		ok(await e.start(prof), '7. hybrid (Assassin) starts');
+		await tick(1800);
+		ok(g.casts.includes(136) && g.attacks >= 2, '7. hybrid: Sonic Blow and basic attacks (' + g.attacks + ')');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Configuration: Skills only with no attack skill is a setting to fix, said at Start.
+	{
+		const { api } = fakeGame();
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.combat.attackMode = 'skills';
+		prof.combat.skills = [{ id: 138, use: 'buff', cond: 'always', val: 0, every: 0, on: true }];
+		ok(!(await e.start(prof)) && /needs at least one attack skill/.test(e.view().reason), 'Skills only without an attack skill: not started, says why: ' + e.view().reason);
+		e.dispose();
+		ok(normalizeProfile({ combat: { basicAttack: false } }).combat.attackMode === 'skills', 'old profiles with basic attacks off become Skills only');
+	}
+
+	// delay-removal gear. The real after-cast delay is short; refusals (lag, an interrupted press) must not
+	// make a ready skill count down again: the wait between casts stays near the real delay.
+	{
+		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 100, sp: 1, dmg: 1 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 100000 });
+		const learn = api.components.current;
+		let n = 0;
+		api.components.current = () => learn().map((c) => ({ ...c, root: { querySelector(sel) { const b = c.root.querySelector(sel); return b && { dispatchEvent(ev) { if (ev.type === 'dblclick' && ++n % 4 === 0) { g.refused++; return true; } return b.dispatchEvent(ev); } }; } } })); // every 4th press is lost
+		const e = createEngine(api, { catalog });
+		ok(await e.start(skillsOnlyProfile([FB])), 'delay gear: hunt starts');
+		await tick(5000);
+		const c0 = g.casts.length, t0 = Date.now();
+		await tick(5000);
+		const per = (Date.now() - t0) / Math.max(1, g.casts.length - c0);
+		ok(per < 1300, `delay gear: casts keep coming every ${Math.round(per)} ms (cast 200 + delay 100, every 4th press lost; v1.5.3: about 1670 and growing), no growing countdown`);
+		ok(g.melee === 0, 'delay gear: no swings');
+		e.stop('Stopped'); e.dispose();
+	}
+	// server: nothing that moves or acts while dead (a warp revives with 1 HP); monsters under 1% HP count.
+	{
+		const npc = fs.readFileSync(path.join(MOD, 'npc', `huntcraft-v${V}.txt`), 'utf8');
+		const top = npc.slice(npc.indexOf('OnCmd:'), npc.indexOf('if (.@op$ == "hello")'));
+		ok(top.includes('if (Hp <= 0 && (.@op$ == "teleport"') && ['walk', 'roam', 'goto', 'nearest', 'sit', 'stand', 'selfbuff'].every((o) => top.includes(`.@op$ == "${o}"`)), 'dead: teleport, walking, sitting and buffs are refused before any op runs');
+		ok(npc.includes('((.@d[UMOB_HP] * 100 + .@d[UMOB_MAXHP] - 1) / .@d[UMOB_MAXHP])'), 'scan rounds monster HP up: 1 HP of 10000 is 1%, not 0% (dead)');
+	}
+
+	// healing from the bag, no key set: the item is used by a double-click in the Inventory window.
+	{
+		const { g, api } = fakeGame();
+		g.hp = 300; g.bag = [{ k: 'h', id: 501, idx: 5, amt: 20, name: 'Red Potion' }, { k: 'h', id: 504, idx: 9, amt: 3, name: 'White Potion' }];
+		const used = [];
+		const base = api.components.current;
+		api.components.current = () => [...base(), { name: 'Inventory', root: { querySelector: (sel) => { const m = /data-index="(\d+)"/.exec(sel); return m ? { dispatchEvent: (ev) => { if (ev.type === 'dblclick') { used.push(Number(m[1])); g.hp = Math.min(g.maxHp, g.hp + 100); } return true; } } : null; } } }];
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false; prof.recovery.restOn = false;
+		ok(prof.recovery.healKey === '' && prof.recovery.healItems === true, 'defaults: no key, bag items on');
+		ok(await e.start(prof), 'bag-heal hunt starts');
+		await tick(2500);
+		ok(used.length >= 3 && used.every((x) => x === 7), 'HP low, no key: the Red Potion (most carried) used from the Inventory window, index 5+2 (' + used.join(',') + ')');
+		ok(g.hp >= 800 || used.length >= 8, 'healed up toward 80% (' + g.hp + ')');
+		ok(e.view().potions.hp.some((p) => p.name === 'Red Potion'), 'the window can list what was found');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Not shown in the Inventory window (another tab): put on the hotbar's last slot and pressed. SP the same way.
+	{
+		const { g, api } = fakeGame();
+		g.sp = 10; g.bag = [{ k: 's', id: 505, idx: 3, amt: 50, name: 'Blue Potion' }];
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false; prof.recovery.restOn = false; prof.recovery.spLow = 15; prof.recovery.spResume = 40;
+		ok(await e.start(prof), 'bag-SP hunt starts');
+		await tick(1500);
+		ok(g.hotbar.get(35) === 'item:5' && g.pressed.includes(35), 'low SP: the Blue Potion put on the last hotbar slot and pressed (' + [...g.hotbar].join(' ') + ' / ' + g.pressed.join(',') + ')');
+		ok(!e.view().lowSp, 'drinking, so not "low SP" (no pause, no basic-attack fallback)');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Ground skills: the skill row is double-clicked, then the map is clicked where the monster stands.
+	{
+		const { g, api } = fakeGame();
+		g.learned = new Map([[89, 10]]); // Storm Gust
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 104, y: 102, hp: 100 });
+		let hook = null;
+		api.graphics = { hook: (h) => { hook = h; return () => { hook = null; }; } };
+		const clicks = [], moves = [];
+		const canvas = { width: 800, height: 600, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }), dispatchEvent: (ev) => { clicks.push([ev.type, ev.clientX, ev.clientY]); return true; } };
+		const doc0 = global.document, win0 = global.window.dispatchEvent;
+		global.document = { getElementById: () => null, querySelectorAll: (q) => (q === 'canvas' ? [canvas] : []) };
+		global.window.dispatchEvent = (ev) => { if (ev.type === 'mousemove') moves.push([ev.clientX, ev.clientY]); return true; };
+		const e = createEngine(api, { catalog });
+		ok(typeof hook?.render === 'function', 'ground skills: a render hook watches the camera');
+		const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+		// A camera that maps cell x 104 to clip x -0.1 (screen 360 of 800), at the player's height (screen y 300).
+		hook.render('begin', { modelView: [0.2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0, -21, 0, -20, 1], projection: I, player: [100, 100, 0] });
+		const prof = defaultProfile(); prof.recovery.idleTp = false; prof.recovery.restOn = false;
+		prof.combat.attackMode = 'skills';
+		prof.combat.skills = [{ id: 89, use: 'attack', cond: 'always', val: 0, every: 0, on: true }];
+		ok(skillKind(catalog[89]).usable, 'Storm Gust is usable now');
+		ok(await e.start(prof), 'ground-skill hunt starts (Skills only)');
+		await tick(1500);
+		const want = cellToScreen({ mv: [0.2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.2, 0, -21, 0, -20, 1], pj: I, h: 0 }, 104, 102, { left: 0, top: 0, width: 800, height: 600 });
+		ok(Math.abs(want[0] - 360) < 1 && Math.abs(want[1] - 300) < 1, 'cell to screen: the client\'s projection math (' + want.map(Math.round) + ')');
+		ok(g.casts.includes(89) && moves.some((m) => Math.abs(m[0] - want[0]) < 1 && Math.abs(m[1] - want[1]) < 1), 'Storm Gust pressed, the mouse put on the monster\'s cell (' + JSON.stringify(moves.slice(0, 2)) + ')');
+		ok(clicks.some((c) => c[0] === 'mousedown') && clicks.some((c) => c[0] === 'mouseup'), 'and the map clicked there (' + clicks.map((c) => c[0]).join(',') + ')');
+		e.stop('Stopped'); e.dispose();
+		ok(hook === null, 'the camera hook is removed on dispose');
+		global.document = doc0; global.window.dispatchEvent = win0;
+	}
+	// Teleport: your choice comes first; the Infinite Flywing is no longer always first.
+	{
+		const npc = fs.readFileSync(path.join(MOD, 'npc', `huntcraft-v${V}.txt`), 'utf8');
+		const tp = npc.slice(npc.indexOf('if (.@op$ == "teleport")'), npc.indexOf('if (.@op$ == "gear")'));
+		ok(tp.indexOf('.@pref$ == "wing" && .@con > 0') < tp.indexOf('.@inf > 0'), 'Use first: Fly Wings comes before an Infinite Flywing when chosen');
+		ok(normalizeProfile({}).recovery.tpPref === 'infinite' && normalizeProfile({ recovery: { tpPref: 'wing' } }).recovery.tpPref === 'wing', 'tpPref: infinite by default, wing kept');
+		ok(npc.includes('if (.@op$ == "potions")') && npc.includes('@inventorylist_idx[.@i]'), 'server lists bag items with their inventory index');
+	}
+
+	// "Spam skills while attacking a monster" (default): nothing pressed with no monster around.
+	// "All the time": ground/self attack skills keep going at your own spot, and no idle teleport.
+	for (const mode of ['target', 'always']) {
+		const { g, api } = fakeGame();
+		g.learned = new Map([[89, 10], [7, 10]]); // Storm Gust (ground), Magnum Break (self)
+		let hook = null;
+		api.graphics = { hook: (h) => { hook = h; return () => {}; } };
+		const canvas = { width: 800, height: 600, getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }), dispatchEvent: () => true };
+		const doc0 = global.document;
+		global.document = { getElementById: () => null, querySelectorAll: (q) => (q === 'canvas' ? [canvas] : []) };
+		const e = createEngine(api, { catalog });
+		hook.render('begin', { modelView: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -100, 0, -100, 1], projection: [0.1, 0, 0, 0, 0, 0.1, 0, 0, 0, 0, 0.1, 0, 0, 0, 0, 1], player: [100, 100, 0] });
+		const prof = defaultProfile(); prof.recovery.restOn = false; prof.recovery.idleTp = true; prof.recovery.idleTpSec = 1;
+		prof.hunt.mode = 'hold';
+		prof.combat.attackMode = 'skills'; prof.combat.spam = mode;
+		prof.combat.skills = [{ id: 89, use: 'attack', cond: 'always', val: 0, every: 0, on: true }, { id: 7, use: 'self', cond: 'mobs_ge', val: 3, every: 0, on: true }];
+		ok(normalizeProfile(prof).combat.spam === mode, 'spam option kept: ' + mode);
+		ok(await e.start(prof), mode + ': empty-area hunt starts');
+		await tick(2500);
+		const n = g.casts.filter((x) => x === 89 || x === 7).length;
+		if (mode === 'target') ok(n === 0, 'while attacking a monster: no skill pressed with nothing around (' + n + ')');
+		else ok(g.casts.includes(89) && g.casts.includes(7) && g.teleports === 0, 'all the time: Storm Gust and Magnum Break keep going with no monster, no idle teleport (' + n + ' presses, ' + g.teleports + ' teleports)');
+		e.stop('Stopped'); e.dispose();
+		global.document = doc0;
+	}
+	ok(normalizeProfile({}).combat.spam === 'target', 'spam default: while attacking a monster');
 
 	console.log(`huntcraft engine: ${passed} checks passed`);
 	process.exit(0);

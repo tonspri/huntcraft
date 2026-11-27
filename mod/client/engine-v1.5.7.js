@@ -1,4 +1,4 @@
-// Huntcraft v1.5.1: the hunt engine.
+// Huntcraft v1.5.7: the hunt engine.
 //
 // How a hunt works, all through the app's ordinary client API and the mod's own @huntcraft server script:
 //  - Targets. Once a second the server lists the monsters around the player (gid, kind, cell, HP%, whether it is
@@ -14,15 +14,15 @@
 //    Support buffs aimed at yourself (Enchant Poison) are asked of the server, which casts them only when the
 //    buff has run out.
 //  - Recovery. Healing key, low-SP behaviour, a critical-HP stop, optional teleport.
-//  - Portals (v1.5.1). The server lists the cells warps cover around you; monsters close to one are left alone, and
+//  - Portals (v1.5.7). The server lists the cells warps cover around you; monsters close to one are left alone, and
 //    if you get close yourself the hunt steps away (teleporting only when it can't get clear).
-//  - Death (v1.5.1). The game's own death window: a Token of Siegfried if you carry one, otherwise the save point,
+//  - Death (v1.5.7). The game's own death window: a Token of Siegfried if you carry one, otherwise the save point,
 //    where the hunt sits you down and stops, saying why.
-//  - Loot (v1.5.1). Ticked items go on your own @alootid list (with your own command rights); anything you want that
+//  - Loot (v1.5.7). Ticked items go on your own @alootid list (with your own command rights); anything you want that
 //    still lies where a monster died is walked to and picked up with the game's own pick-up button.
 // Everything is undone on Stop: friendly marks, the touch-targeting switch, the auto-target switch.
 
-export const VERSION = '1.5.1';
+export const VERSION = '1.5.7';
 export const PROFILE_PREFIX = 'profile-v1:';
 
 export const HOTBAR_ROWS = [
@@ -73,13 +73,13 @@ export function gearProblem(c, gear) {
 export function defaultProfile() {
 	return {
 		v: 1,
-		combat: { mode: 'priority', basicAttack: true, skills: [] },
+		combat: { mode: 'priority', attackMode: 'hybrid', basicAttack: true, spam: 'target', skills: [] },
 		hunt: { mode: 'roam', holdReach: 2, defend: true, portalSafe: true, mobs: {} },
 		recovery: {
-			healKey: '', healHp: 50, healUntil: 80, healCd: 0.3,
+			healKey: '', healHp: 50, healUntil: 80, healCd: 0.3, healItems: true, spItems: true,
 			spLow: 15, spResume: 40, spMode: 'basic',
 			critHp: 20, critTeleport: false, critAction: 'escape',
-			tpPref: 'skill', idleTp: true, idleTpSec: 20,
+			tpPref: 'infinite', idleTp: true, idleTpSec: 20,
 			stuckSec: 5, maxFails: 6,
 			restOn: true, restHp: 35, restUntil: 90, restTeleport: true,
 			deathToken: true,
@@ -102,7 +102,11 @@ export function normalizeProfile(raw) {
 		v: 1,
 		combat: {
 			mode: c.mode === 'sequence' ? 'sequence' : 'priority',
-			basicAttack: c.basicAttack !== false,
+			// hybrid: skills + basic attacks; skills: skills only (never a basic attack); basic: basic attacks only.
+			// Profiles from before v1.5.7 only had basicAttack (off meant skills only).
+			spam: c.spam === 'always' ? 'always' : 'target',
+			attackMode: c.basicAttack === false && (c.attackMode === 'hybrid' || !c.attackMode) ? 'skills' : ['hybrid', 'skills', 'basic'].includes(c.attackMode) ? c.attackMode : 'hybrid',
+			basicAttack: true,
 			skills: skills.slice(0, 12).filter((s) => s && Number.isInteger(Number(s.id)) && Number(s.id) > 0).map((s) => ({
 				id: Number(s.id),
 				use: ['attack', 'buff', 'self'].includes(s.use) ? s.use : 'attack',
@@ -121,6 +125,8 @@ export function normalizeProfile(raw) {
 		},
 		recovery: {
 			healKey: validKey(r.healKey),
+			healItems: r.healItems !== false,
+			spItems: r.spItems !== false,
 			healHp: clampNum(r.healHp, 1, 99, d.recovery.healHp),
 			healCd: clampNum(r.healCd, 0.2, 30, d.recovery.healCd),
 			healUntil: clampNum(r.healUntil, 5, 100, d.recovery.healUntil),
@@ -130,7 +136,7 @@ export function normalizeProfile(raw) {
 			critHp: clampNum(r.critHp, 0, 90, d.recovery.critHp),
 			critTeleport: r.critTeleport === true,
 			critAction: r.critAction === 'stop' ? 'stop' : 'escape',
-			tpPref: r.tpPref === 'wing' ? 'wing' : 'skill',
+			tpPref: ['skill', 'wing', 'infinite'].includes(r.tpPref) ? r.tpPref : 'infinite',
 			idleTp: r.idleTp !== false,
 			idleTpSec: clampNum(r.idleTpSec, 1, 120, d.recovery.idleTpSec),
 			stuckSec: clampNum(r.stuckSec, 1, 30, d.recovery.stuckSec),
@@ -145,6 +151,7 @@ export function normalizeProfile(raw) {
 		keys: { toggle: /^[A-Za-z0-9]{1,20}$/.test(String(k.toggle ?? '')) ? String(k.toggle) : d.keys.toggle },
 		savedAt: Number(p.savedAt) || 0,
 	};
+	out.combat.basicAttack = out.combat.attackMode === 'hybrid';
 	if (out.recovery.healUntil <= out.recovery.healHp) out.recovery.healUntil = Math.min(100, out.recovery.healHp + 10);
 	if (out.recovery.spResume <= out.recovery.spLow) out.recovery.spResume = Math.min(100, out.recovery.spLow + 10);
 	if (h.mobs && typeof h.mobs === 'object') {
@@ -174,7 +181,8 @@ export const WARP_ME_HOLD = 2;
 export function skillKind(cat) {
 	if (!cat) return { usable: true, natural: 'attack', note: '' };
 	if (cat.tg) return { usable: false, natural: 'self', note: 'Toggle skill: it would hide or switch you mid-fight' };
-	if (cat.t === 'G' || cat.t === 'T') return { usable: false, natural: 'attack', note: 'Ground skill: needs a place to aim, not supported yet' };
+	if (cat.t === 'T') return { usable: false, natural: 'attack', note: 'Trap skill: not supported' };
+	if (cat.t === 'G') return cat.dmg ? { usable: true, natural: 'attack', note: 'Ground skill: placed on the monster you fight' } : { usable: false, natural: 'attack', note: 'Ground skill that does no damage (Sanctuary, Safety Wall…): not used' };
 	if (cat.t === 'U') {
 		if (cat.selfOk !== 1) return { usable: false, natural: 'buff', note: 'Support skill: would be aimed at the monster; not supported yet' };
 		// A Support skill with no duration (Heal) is used in a fight, on yourself; the others are kept up as buffs.
@@ -188,6 +196,14 @@ export function skillKind(cat) {
 	return { usable: true, natural: 'attack', note: '' };
 }
 
+// Where a map cell is on screen, from the camera of the last frame drawn (the client's own moveMouseToEntity math).
+export function cellToScreen(cam, x, y, rect) {
+	const mul = (m, v) => [0, 1, 2, 3].map((i) => m[i] * v[0] + m[4 + i] * v[1] + m[8 + i] * v[2] + m[12 + i] * v[3]);
+	const c = mul(cam.pj, mul(cam.mv, [x + 0.5, -(cam.h || 0), y + 0.5, 1]));
+	if (!(c[3] > 0)) return null;
+	return [rect.left + (rect.width / 2) * (1 + c[0] / c[3]), rect.top + (rect.height / 2) * (1 - c[1] / c[3])];
+}
+
 const at = (v, lv) => (Array.isArray(v) ? (v[Math.max(0, Math.min(v.length - 1, (lv || v.length) - 1))] ?? 0) : (Number(v) || 0));
 const dist = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by)); // RO cells: chebyshev
 const SIGHT = 14; // cells: about what the screen shows around you
@@ -195,6 +211,10 @@ const mapKey = (raw) => String(raw || '').trim().toLowerCase().replace(/\.(gat|r
 
 export function createEngine(api, { catalog, log = () => {} }) {
 	const listeners = new Set();
+	// The camera of the last frame drawn, to place ground skills (a render hook is the only way a plugin sees it).
+	let cam = null;
+	let unhookCam = null;
+	try { unhookCam = api.graphics?.hook?.({ name: 'huntcraft-aim', render(stage, c2) { const ctx = c2 && typeof c2 === 'object' ? c2 : stage; /* the game calls render(stageName, context) */ if (ctx && ctx.modelView && ctx.projection) cam = { mv: Array.from(ctx.modelView), pj: Array.from(ctx.projection), h: ctx.player ? ctx.player[2] || 0 : 0 }; } }); } catch { unhookCam = null; }
 	const emit = () => { for (const fn of listeners) try { fn(view()); } catch (err) { console.error('[huntcraft] view listener', err); } };
 
 	// ---- server requests ---------------------------------------------------------------------------------
@@ -291,12 +311,18 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	let lastFailAt = 0;
 	let lowSp = false;
 	let lastHealAt = 0;
+	// v1.5.7: healing and SP items found in the bag ({ id, idx, amt, name }), Heal when learned.
+	let potions = { hp: [], sp: [] };
+	let potionsAt = 0, spDrinking = false, lastSpItemAt = 0, lastHealSkillAt = 0;
+	const BAG_SLOT = 35; // an item not shown in the Inventory window goes on the hotbar's last slot to be used
 	let walk = { busy: false, until: 0, kind: '', started: 0 };
 	let tpInfoAt = 0;
 	const approachTries = new Map(); // gid -> server walks tried toward it
 	let idleSince = 0;
 	let lastTpAt = 0;
 	let tpPending = 0;
+	let tpHow = ''; // what the last teleport used (skill, wing, infinite)
+	let tpMissed = 0; // teleports the server said it did that did not move us, in a row
 	let lastPos = null;
 	let lastMoveAt = 0;
 	let lastProgressAny = 0; // own hit, or moving: anything that shows the hunt is getting somewhere
@@ -318,7 +344,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	let touchWeEnabled = false;
 	let autoWeEnabled = false;
 	let aimSeenAt = 0;
-	// v1.5.1: portals, death, loot
+	// v1.5.7: portals, death, loot
 	const warpCells = new Map(); // map -> Set("x,y") of cells a warp (or touch NPC) covers, as the server reported
 	let portalAt = 0, portalBusy = false;
 	let warpEscape = { since: 0, tries: 0 };
@@ -345,7 +371,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	function view() {
 		return {
 			running, state, reason, era, serverOk, lastServerError, job,
-			anchor, fails, lowSp, tpInfo, gear, resting, mapCount,
+			anchor, fails, lowSp, tpInfo, potions, spDrinking, gear, resting, mapCount,
 			warpNear: lastPos ? warpDist(lastPos[0], lastPos[1]).d : 99, died: death ? death.step : '', lootQueue: lootQueue.length, alootSet,
 			targets: [...mobs.values()].filter(eligible).length,
 			nearby: mobs.size,
@@ -479,6 +505,38 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
 		aimSeenAt = 0;
 	}
+	// A live monster of ours is focused (not one that just died or left).
+	function liveTarget(snap) {
+		const tg = snap.target;
+		if (!tg || (tg.maxHp > 0 && tg.hp <= 0)) return false;
+		const m = mobs.get(tg.id);
+		return !!m && m.hp > 0;
+	}
+	let spamAnywhere = false; // set only while "spam all the time" presses with no monster around
+	// The cell to place a ground skill on: the monster you fight, else the nearest one, else where you stand.
+	function groundSpot(snap) {
+		const me = snap.player.position;
+		const m = (snap.target && mobs.get(snap.target.id)) || [...mobs.values()].filter(eligible).sort((a, b) => dist(a.x, a.y, me[0], me[1]) - dist(b.x, b.y, me[0], me[1]))[0];
+		return m ? [m.x, m.y] : [me[0], me[1]];
+	}
+	// Point the game's mouse at that cell and click the map, as a click there would (the gamepad cursor does the same).
+	function placeOnGround([x, y]) {
+		const canvas = [...(document.querySelectorAll?.('canvas') || [])].sort((a, b) => b.width * b.height - a.width * a.height)[0];
+		const p = cam && canvas && cellToScreen(cam, x, y, canvas.getBoundingClientRect());
+		if (!p) return false;
+		// The game ignores map clicks while the mouse is over a window: let the windows know it left.
+		for (const c of api.components.current()) { try { c.host?.dispatchEvent(new MouseEvent('mouseleave')); } catch {} }
+		const opts = { bubbles: true, cancelable: true, view: window, clientX: p[0], clientY: p[1], button: 0 };
+		window.dispatchEvent(new MouseEvent('mousemove', opts));
+		// The cell under the mouse is found while the next frame is drawn: click after it.
+		const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 16);
+		raf(() => raf(() => {
+			canvas.dispatchEvent(new MouseEvent('mousedown', opts));
+			canvas.dispatchEvent(new MouseEvent('mouseup', opts));
+		}));
+		note('ground', { x, y, sx: Math.round(p[0]), sy: Math.round(p[1]) });
+		return true;
+	}
 	function aimVisible() {
 		for (const c of api.components.current()) {
 			if (c.name === 'SkillTargetSelection' && c.host && c.host.isConnected && c.host.style.display !== 'none') return true;
@@ -544,7 +602,10 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			case 'hp_le': return hp <= s.val;
 			case 'mobs_ge': {
 				let n = 0;
-				for (const m of mobs.values()) if (eligible(m) && dist(m.x, m.y, p.position[0], p.position[1]) <= 3) n++;
+				// A ground skill lands on the monster: count around it (others: around you).
+				const c0 = cat(s.id);
+				const [cx, cy] = c0?.t === 'G' && target && Number.isFinite(target.x) ? [target.x, target.y] : p.position;
+				for (const m of mobs.values()) if (eligible(m) && dist(m.x, m.y, cx, cy) <= 3) n++;
 				return n >= s.val;
 			}
 			default: return true;
@@ -555,9 +616,10 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		if (!c) return true;
 		return snap.player.sp >= at(c.sp, levelOf(s.id) || c.m);
 	}
-	// Skills only (basic attacks off): skills are pressed again and again, even on cooldown.
-	const spamMode = () => !profile.combat.basicAttack;
-	const SPAM_GAP = 120; // ms between two presses of the same skill
+	const skillsOnly = () => profile.combat.attackMode === 'skills';
+	const basicOnly = () => profile.combat.attackMode === 'basic';
+	const spamMode = skillsOnly; // (v1.5.1 name, still used by a few checks below)
+	const SPAM_GAP = 120;
 	// Is this skill free to press now (its own timers), regardless of conditions?
 	function ready(i, s) {
 		const rt = runtime.get(i) || {};
@@ -608,7 +670,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		rt.lastPress = now();
 		const lv = levelOf(s.id) || c?.m || 1;
 		// Skills only: a press the game refuses (cooldown, delay) is known within a third of a second; press again then.
-		const window = (spamMode() && s.use !== 'buff' ? 350 : 900) + at(c?.ct, lv) + (c?.ct ? 400 : 0);
+		const window = (spamMode() && s.use !== 'buff' ? 250 : 900) + at(c?.ct, lv) + (c?.ct ? 400 : 0);
 		if (c?.t === 'U') {
 			pending = { idx: i, id: s.id, at: now(), sp: snap.player.sp, deadline: now() + window + 1500, server: true, name: c?.n };
 			ask('selfbuff', `${s.id} ${lv}`, 3000).then((r) => {
@@ -623,6 +685,8 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			return true;
 		}
 		if (!castable(i)) return false;
+		if (s.use !== 'buff' && !spamAnywhere && !liveTarget(snap)) return false; // v1.5.7: attack skills only at a live monster
+		if ((c?.t === 'A' || (c?.t === 'G' && !spamAnywhere)) && skillsOnly() && !snap.target) return false; // targeting happens in engageAndCast, never by attacking
 		if (c?.t === 'A') {
 			ensureTouchTargeting();
 			// A targeted skill completes on the focused monster; with nothing focused the game asks for a click instead.
@@ -630,8 +694,13 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		}
 		const winName = castFromSkillWindow(s.id);
 		if (!winName) { const rt2 = runtime.get(i); if (rt2) rt2.notLearned = true; return false; }
+		// A ground skill now waits for a click on the map: click the monster's cell.
+		const ground = c?.t === 'G' ? groundSpot(snap) : null;
+		if (ground && !placeOnGround(ground)) note('aim', { skill: c?.n, why: 'ground skill: the camera is not known yet' });
 		note('cast', { skill: c?.a || s.id, window: winName, focus: !!snap.target, touch: touchButtonState(), sp: snap.player.sp });
-		pending = { idx: i, id: s.id, at: now(), sp: snap.player.sp, deadline: now() + window, server: false, name: c?.n, win: winName, targeted: c?.t === 'A', aim: false, retried: rt.retried || false };
+		const act0 = snap.player.action;
+		const quick = skillsOnly() && s.use !== 'buff' && at(c?.ct, lv) > 0 && Number.isFinite(act0) && act0 !== 12;
+		pending = { idx: i, id: s.id, at: now(), sp: snap.player.sp, deadline: now() + window, server: false, target: snap.target ? snap.target.id : 0, quick, castSeen: false, name: c?.n, win: winName, targeted: c?.t === 'A', ground: !!ground, aim: false, retried: rt.retried || false };
 		setState(s.use === 'buff' ? 'Buffing' : 'Casting', c?.n || `skill ${s.id}`);
 		return true;
 	}
@@ -644,8 +713,10 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		// Skills only: no basic attack in between (it is only used when no skill can be used at all).
 		if (ok) {
 			if (s && s.use === 'buff') buffAskedAt = 0; // read its new timer from the server now
+			if (rt.lastOk && pending) rt.minOk = Math.min(rt.minOk || Infinity, pending.at - rt.lastOk); // the fastest it went off again
 			rt.lastOk = now();
 			rt.fails = 0;
+			rt.refusals = 0;
 			rt.retried = false;
 			rt.lastFail = '';
 			if (profile.combat.mode === 'sequence' && s && s.use !== 'buff') { seqIndex++; seqWaitSince = 0; }
@@ -654,7 +725,21 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			rt.backoff = now() + Math.min(15000, 1500 * rt.fails);
 			rt.lastFail = why || 'did not go off';
 			rt.retried = false;
-			if (spamMode() && s && s.use !== 'buff') { rt.backoff = 0; rt.lastFail = 'waiting for the game to take it (cooldown?)'; }
+			if (skillsOnly() && s && s.use !== 'buff') {
+				rt.backoff = 0;
+				const c2 = cat(s.id), lv2 = levelOf(s.id) || c2?.m || 1;
+				// A refusal counts against the target only once the skill is surely ready: past a gap it already went off after.
+				const known = rt.minOk || at(c2?.dl, lv2);
+				const fullyReady = known > 0 && now() >= (rt.lastOk || 0) + Math.max(at(c2?.cd, lv2), known) + 3000; // spam: refusals in the delay are normal; refused 3 s past it is the target
+				rt.refusals = (rt.refusals || 0) + 1;
+				// Refused: pressed again at once (spam); in Priority the other skills get a press first.
+				rt.refusedAt = now();
+				if (rt.lastOk && fullyReady) { engaged.fails = (engaged.fails || 0) + 1; rt.lastFail = why || 'did not go off'; }
+				else if (!rt.lastOk && rt.refusals >= 6) {
+					rt.backoff = now() + 2000; rt.refusals = 0;
+					rt.lastFail = 'refused 6 times in a row (cooldown, range, SP?): trying again in 2 s';
+				} else { rt.fails = Math.max(0, rt.fails - 1); rt.lastFail = 'waiting for the game to take it'; }
+			}
 			log(`skill ${pending.name || pending.id} did not go off${why ? ` (${why})` : ''}`);
 			if (profile.combat.mode === 'sequence' && s && s.use !== 'buff' && rt.fails >= 2) { seqIndex++; seqWaitSince = 0; }
 		}
@@ -663,16 +748,16 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	function checkPending(snap) {
 		if (!pending) return false;
 		if (snap.player.sp < pending.sp) { note('ok', { skill: pending.name, by: 'SP spent' }); finishPending(true, snap); return false; }
-		if (!pending.server && (aimVisible() || document.getElementById('SkillTargetSelection'))) {
+		if (!pending.server && !(pending.ground && now() - pending.at < 800) && (aimVisible() || document.getElementById('SkillTargetSelection'))) {
 			// The game is waiting for a target click: cancel it, fix why, and try again right away (once).
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
 			const p = pending;
 			const rt = runtime.get(p.idx) || {};
 			runtime.set(p.idx, rt);
 			let why;
-			if (!snap.target) {
-				api.actions.attackNearest();
-				lastAttackCall = now();
+			if (p.ground) why = 'the ground skill could not be placed on the map';
+			else if (!snap.target) {
+				if (!skillsOnly()) { api.actions.attackNearest(); lastAttackCall = now(); }
 				why = 'nothing was targeted';
 			} else {
 				const btn = mobileButton('#toggleTargetingButton');
@@ -687,6 +772,11 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			rt.backoff = now() + Math.min(15000, 1500 * rt.fails);
 			rt.lastFail = why;
 			return false;
+		}
+		if (pending.quick && !pending.castSeen) {
+			// Skills only: the client shows a cast start (action SKILL) when the server accepted the cast.
+			if (snap.player.action === 12) pending.castSeen = true;
+			else if (now() - pending.at > 350) { finishPending(false, snap, 'refused (no cast started)'); return false; }
 		}
 		if (now() > pending.deadline) {
 			// Nothing at all happened: try the other Skill window next time (unless this window worked before: then it
@@ -713,19 +803,30 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			if (ready(i, s) && condOk(s, snap, target) && spEnough(s, snap)) return i;
 			if (!seqWaitSince) seqWaitSince = now();
 			if (now() - seqWaitSince > 4000) { seqIndex++; seqWaitSince = 0; } // unavailable too long: skip it
-			if (spamMode() && castable(i) && now() - ((runtime.get(i) || {}).lastPress || 0) >= SPAM_GAP && condOk(s, snap, target) && spEnough(s, snap)) return i;
 			return null;
 		}
 		for (const i of usableIdx) {
 			const s = list[i];
 			if (ready(i, s) && condOk(s, snap, target) && spEnough(s, snap)) return i;
 		}
-		if (spamMode()) return spamPick(usableIdx, snap, target);
 		return null;
 	}
 	function hasSpamSkill(snap, target) {
 		return profile.combat.skills.some((s, i) => s.on && s.use !== 'buff' && cat(s.id)?.t !== 'U' && skillKind(cat(s.id)).usable
 			&& !gearProblem(cat(s.id), gear) && castable(i) && !(runtime.get(i) || {}).notLearned && condOk(s, snap, target) && spEnough(s, snap));
+	}
+	// "Spam all the time" with no monster: the ground or self attack skill pressed longest ago (conditions ignored:
+	// they are about monsters, and there are none). Targeted skills need a monster, so they wait for one.
+	function spamHere(snap) {
+		const list = profile.combat.skills;
+		let best = null;
+		for (let i = 0; i < list.length; i++) {
+			const s = list[i], c = cat(s.id), rt = runtime.get(i) || {};
+			if (!s.on || s.use === 'buff' || !c || (c.t !== 'G' && c.t !== 'S') || !skillKind(c).usable || rt.notLearned) continue;
+			if (gearProblem(c, gear) || !castable(i) || !spEnough(s, snap) || now() - (rt.lastPress || 0) < SPAM_GAP) continue;
+			if (best === null || (rt.lastPress || 0) < ((runtime.get(best) || {}).lastPress || 0)) best = i;
+		}
+		return best;
 	}
 	// Skills only, nothing known to be ready: press the first skill that may be used anyway (the game decides).
 	function spamPick(usableIdx, snap, target) {
@@ -763,6 +864,54 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	}
 
 	// ---- recovery ---------------------------------------------------------------------------------------------
+	async function refreshPotions() {
+		const r = await ask('potions', '', 3000);
+		if (!r || !r.startsWith('OK|')) return potions;
+		const out = { hp: [], sp: [] };
+		for (const rec of r.slice(3).split(';')) {
+			const [k, id, idx, amt, ...name] = rec.split(',');
+			if (!Number(id) || !Number(amt)) continue;
+			const e = { id: Number(id), idx: Number(idx), amt: Number(amt), name: name.join(',').trim() };
+			if (k === 'h') out.hp.push(e); else if (k === 's') out.sp.push(e);
+		}
+		potions = out;
+		emit();
+		return potions;
+	}
+	// Use an item from the bag: the one you carry most of. Double-click it in the Inventory window (hidden or not), the
+	// way you would; when it is not shown there (another tab), it goes on the hotbar's last slot and that is pressed.
+	function useBagItem(list, kind) {
+		if (!list.length) return false;
+		const it = list.reduce((a, b) => (b.amt > a.amt ? b : a));
+		const idx = it.idx + 2; // the client numbers the inventory from 2 (rAthena's index + 2)
+		let used = false;
+		for (const c of api.components.current()) {
+			if (!c.root || !/^Inventory/.test(c.name || '')) continue;
+			const el = c.root.querySelector(`.item[data-index="${idx}"]`);
+			if (el) { el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true, cancelable: true })); used = 'inventory'; break; }
+		}
+		if (!used && api.actions.perform('shortcut:assign', { slot: BAG_SLOT, kind: 'item', id: idx }) && api.actions.perform('shortcut', { index: BAG_SLOT })) used = 'hotbar';
+		if (used) {
+			note('item', { kind, item: it.name || it.id, by: used });
+			if (--it.amt <= 0) list.splice(list.indexOf(it), 1);
+			potionsAt = Math.min(potionsAt, now() - 4000); // read the bag again soon
+		}
+		return !!used;
+	}
+	function healNow(snap) {
+		const r = profile.recovery;
+		const hlv = levelOf(28);
+		// Heal (the skill) when you have it and SP to spare; the server casts it on you (at most every 1.5 s).
+		// (Not when Heal is in your skill list: its own rule casts it.)
+		if (hlv > 0 && !profile.combat.skills.some((x) => x.on && x.id === 28) && now() - lastHealSkillAt >= 1500 && snap.player.sp >= at(cat(28)?.sp, hlv) + (snap.player.maxSp * r.spLow) / 100) {
+			lastHealSkillAt = now();
+			ask('selfbuff', `28 ${hlv}`, 2000);
+			return 'skill';
+		}
+		if (r.healItems && useBagItem(potions.hp, 'hp')) return 'item';
+		if (r.healKey) { pressKey(r.healKey); return 'key'; }
+		return '';
+	}
 	function pressKey(key) {
 		const slot = slotForKey(key);
 		if (slot !== null) return api.actions.perform('shortcut', { index: slot });
@@ -798,11 +947,11 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	}
 	async function teleport(why) {
 		const t = now();
-		if (t < tpOffUntil || t - lastTpAt < 1000) return false;
+		if (t < tpOffUntil || t - lastTpAt < 1000 || tpPending) return false; // the last one is not confirmed yet
 		lastTpAt = t;
 		setState('Teleporting', why);
 		const r = await ask('teleport', profile.recovery.tpPref, 3000);
-		if (r && r.startsWith('OK|')) { tpPending = now(); log(`teleport (${r.split('|')[1]}): ${why}`); refreshTpInfo(); return true; }
+		if (r && r.startsWith('OK|')) { tpPending = now(); tpHow = r.split('|')[1]; log(`teleport (${tpHow}): ${why}`); refreshTpInfo(); return true; }
 		const reason = r ? r.split('|')[1] : 'no answer';
 		tpOffUntil = now() + 30000;
 		setState('Searching', reason === 'nothing' ? 'no Teleport skill or Fly Wing to teleport with' : reason === 'noteleport' ? 'this map does not allow teleporting' : `could not teleport (${reason})`);
@@ -812,6 +961,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	function onTeleported(pos, map) {
 		anchor = { map, x: pos[0], y: pos[1] };
 		tpPending = 0;
+		tpMissed = 0;
 		idleSince = now();
 		mobs.clear();
 		unmarkAll();
@@ -915,7 +1065,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	function onDead(t) {
 		if (!death) {
 			death = { at: t, step: 'wait' };
-			pending = null; walk.until = 0; resting = false; healing = false; engaged = { gid: 0, since: 0, startPos: null };
+			pending = null; walk.until = 0; resting = false; healing = false; spDrinking = false; engaged = { gid: 0, since: 0, startPos: null };
 			refreshTpInfo();
 			note('death', { pos: lastPos, tokens: tpInfo?.tokens });
 			setState('Died', 'checking for a Token of Siegfried');
@@ -1030,6 +1180,184 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		emit();
 	}
 
+	// ---- skills only ----------------------------------------------------------------------------------------------
+	// Attack skills of the list, in order (Heal and buffs are not attack skills).
+	function attackSkillIdx() {
+		return profile.combat.skills.map((s, i) => i).filter((i) => {
+			const s = profile.combat.skills[i];
+			return s.on && s.use !== 'buff' && cat(s.id)?.t !== 'U' && skillKind(cat(s.id)).usable;
+		});
+	}
+	// 0 when this skill may be pressed now, else why not: { why: 'cooldown'|'sp'|'condition'|'gear'|'missing', ms }.
+	function spellWait(i, snap, target) {
+		const s = profile.combat.skills[i];
+		const c = cat(s.id);
+		const rt = runtime.get(i) || {};
+		if (rt.notLearned || !castable(i)) return { why: 'missing' };
+		if (snap.player && snap.player.action === 12) return { why: 'casting', ms: 100 }; // the client still shows a cast: let it finish
+		const g = gearProblem(c, gear);
+		if (g) return { why: 'gear', text: g };
+		if (!condOk(s, snap, target)) return { why: 'condition' };
+		if (!spEnough(s, snap)) return { why: 'sp', need: at(c?.sp, levelOf(s.id) || c?.m || 1) };
+		// v1.5.7 (author): pressed again and again, cooldown or not; the game takes it the moment it can (no countdown).
+		const nextAt = Math.max((rt.lastOk || 0) + (s.every || 0) * 1000, (rt.lastPress || 0) + SPAM_GAP, rt.backoff || 0);
+		const t = now();
+		return t >= nextAt ? 0 : { why: 'cooldown', ms: nextAt - t };
+	}
+	// Which attack skill to press now ({ i }) or what we are waiting for ({ wait }).
+	//  Priority: the first skill in the list that may be pressed now.
+	//  Sequence: in list order. Waits for the next skill's cooldown; a skill that can't be used at all right now
+	//  (not enough SP for it, its condition, wrong weapon) is passed over for this round.
+	function pickSpell(snap, target) {
+		const idx = attackSkillIdx();
+		if (!idx.length) return { wait: { why: 'none' } };
+		const waits = idx.map((i) => ({ i, w: spellWait(i, snap, target) }));
+		if (profile.combat.mode === 'sequence') {
+			for (let k = 0; k < idx.length; k++) {
+				const x = waits[(seqIndex + k) % idx.length];
+				if (x.w === 0) { seqIndex = (seqIndex + k) % idx.length; return { i: x.i }; }
+				if (x.w.why === 'cooldown' || x.w.why === 'casting') { seqIndex = (seqIndex + k) % idx.length; return { wait: { ...x.w, i: x.i } }; }
+			}
+		} else {
+			// The first skill not refused since it last went off; when every one was: the one pressed longest ago (round robin).
+			const rtOf = (x) => runtime.get(x.i) || {};
+			const free = waits.filter((x) => x.w === 0);
+			const now0 = free.find((x) => (rtOf(x).refusedAt || 0) <= (rtOf(x).lastOk || 0)) || free.sort((a, b) => (rtOf(a).lastPress || 0) - (rtOf(b).lastPress || 0))[0];
+			if (now0) return { i: now0.i };
+		}
+		const cd = waits.filter((x) => x.w.why === 'cooldown' || x.w.why === 'casting').sort((a, b) => a.w.ms - b.w.ms)[0];
+		if (cd) return { wait: { ...cd.w, i: cd.i } };
+		const sp = waits.find((x) => x.w.why === 'sp');
+		if (sp) return { wait: { ...sp.w, i: sp.i } };
+		const other = waits[0];
+		return { wait: { ...other.w, i: other.i } };
+	}
+	function waitText(w) {
+		const n = w.i !== undefined ? cat(profile.combat.skills[w.i]?.id)?.n || 'the skill' : 'the skill';
+		switch (w.why) {
+			case 'cooldown': return `waiting for ${n} (${(w.ms / 1000).toFixed(1)} s)`;
+			case 'casting': return 'finishing the cast';
+			case 'sp': return `insufficient SP for ${n} (needs ${w.need})`;
+			case 'condition': return `${n}: its "When" condition is not met`;
+			case 'gear': return `${n} ${w.text}`;
+			case 'missing': return `${n} is not in your Skill window`;
+			default: return 'Skills only, but there is no attack skill in your list (Combat tab)';
+		}
+	}
+	const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+	// One short step with the client's own movement: its sendMove clears the attack the client queued
+	// (SessionStorage.moveAction). The movement module turns the direction by the camera, so turn it back.
+	async function stepOnce(wx, wy) {
+		if (!move) return false;
+		let snap; try { snap = api.snapshot(); } catch { return false; }
+		const before = snap.movement?.requests ?? 0;
+		const f = ((snap.camera?.direction || 0) * 45 * Math.PI) / 180;
+		const len = Math.hypot(wx, wy) || 1;
+		const x = wx / len, y = wy / len;
+		const sx = x * Math.cos(-f) - y * Math.sin(-f), sy = x * Math.sin(-f) + y * Math.cos(-f);
+		try { if (!move.begin(sx, sy)) return false; } catch { return false; }
+		const t0 = now();
+		let moved = false;
+		while (now() - t0 < 400) {
+			await sleep(15);
+			try { if ((api.snapshot().movement?.requests ?? 0) > before) { moved = true; break; } } catch { break; }
+		}
+		try { move.end(); } catch {}
+		return moved;
+	}
+	let engaging = false;
+	// Target the closest allowed monster and cast at it, without the client's queued melee attack.
+	async function engageAndCast(i, near) {
+		if (engaging) return;
+		engaging = true;
+		try {
+			let snap = api.snapshot();
+			let p = snap.player.position;
+			// Right next to us: a step back first, or the client would swing at once when targeting it.
+			if (near && dist(near.x, near.y, p[0], p[1]) <= 1) await stepOnce(p[0] - near.x, p[1] - near.y);
+			if (!running) return;
+			if (!api.actions.attackNearest()) { engageFailedAt = now(); return; }
+			lastAttackCall = now();
+			snap = api.snapshot();
+			p = snap.player.position;
+			const tm = snap.target ? mobs.get(snap.target.id) : near;
+			const dx = tm ? tm.x - p[0] : 1, dy = tm ? tm.y - p[1] : 0;
+			let cleared = !move || await stepOnce(dx, dy) || await stepOnce(-dy, dx) || await stepOnce(dy, -dx);
+			if (!cleared) note('engage', { why: 'the queued attack could not be cleared' });
+			snap = api.snapshot();
+			if (!running || !snap.target) return;
+			note('engage', { target: snap.target.id, skill: cat(profile.combat.skills[i]?.id)?.a });
+			press(i, profile.combat.skills[i], snap);
+		} catch (err) {
+			log('engage failed', err);
+		} finally {
+			engaging = false;
+		}
+	}
+	let engageFailedAt = 0;
+	// The fight when attacking with skills only. Never a basic attack; waits are spent waiting, on the same target.
+	function fightSkillsOnly(snap, fm, targetOk, pos, t) {
+		const r = profile.recovery;
+		if (engaging) { setState('Targeting', 'casting at the closest allowed monster'); return; }
+		const pick = pickSpell(snap, targetOk ? fm : null);
+		if (pick.wait && pick.wait.why === 'none') { setState('Waiting', waitText(pick.wait)); return; }
+		if (!targetOk) {
+			const near = [...mobs.values()].filter(eligible).sort((x, y) => dist(x.x, x.y, pos[0], pos[1]) - dist(y.x, y.y, pos[0], pos[1]))[0];
+			if (pick.wait) { lastProgressAny = t; setState('Waiting', waitText(pick.wait)); return; }
+			if (!near) return;
+			if (t - engageFailedAt < 1500) {
+				// The client can't target it from here (not in view, or no path): walk closer with the server, stopping
+				// short of it (a caster doesn't need to stand next to it).
+				const tries = approachTries.get(near.gid) || 0;
+				if (tries >= 3) { approachTries.delete(near.gid); skip(near.gid, 'unreachable'); return; }
+				if (t > walk.until && !walk.busy) {
+					approachTries.set(near.gid, tries + 1);
+					const d = dist(near.x, near.y, pos[0], pos[1]);
+					const k = d > 5 ? (d - 4) / d : 1;
+					walkTo('walk', `${Math.round(pos[0] + (near.x - pos[0]) * k)} ${Math.round(pos[1] + (near.y - pos[1]) * k)}`)
+						.then((went) => { if (!went) { approachTries.delete(near.gid); skip(near.gid, 'no path'); } });
+				}
+				setState('Approaching', `${monsterName(near.cls)} (to cast)`);
+				return;
+			}
+			engageAndCast(pick.i, near);
+			setState('Targeting', monsterName(near.cls));
+			return;
+		}
+		if (engaged.gid !== fm.gid) engaged = { gid: fm.gid, since: t, startPos: pos, fails: 0 };
+		// Hit by something next to us while casting at a monster farther away: that one first, when a skill is ready.
+		if (!pick.wait && dist(fm.x, fm.y, pos[0], pos[1]) > 2) {
+			const threat = [...mobs.values()]
+				.filter((m) => m.gid !== fm.gid && eligible(m) && dist(m.x, m.y, pos[0], pos[1]) <= 2 && (m.aggro || (attackers.get(m.gid) || 0) > t - 4000))
+				.sort((a, b) => dist(a.x, a.y, pos[0], pos[1]) - dist(b.x, b.y, pos[0], pos[1]))[0];
+			if (threat) {
+				blocked.set(fm.gid, t + 2500);
+				mark(fm.gid, true);
+				note('retarget', { from: fm.gid, to: threat.gid });
+				engageAndCast(pick.i, threat);
+				setState('Targeting', `${monsterName(threat.cls)} (next to you) first`);
+				return;
+			}
+		}
+		// A monster our skills keep failing on (every timer had run out, three times): leave it.
+		if ((engaged.fails || 0) >= 3) { skip(fm.gid, 'your skills did not go off on it 3 times'); return; }
+		if (pick.wait) {
+			// Waiting (cooldown, after-cast delay, SP, a condition) keeps this target: no switching, no basic attack.
+			engaged.lastProgress = t;
+			lastProgressAny = t;
+			setState('Waiting', `${monsterName(fm.cls)}: ${waitText(pick.wait)}`);
+			return;
+		}
+		const hitRecently = lastOwnHit.target === fm.gid && t - lastOwnHit.at < r.stuckSec * 1000;
+		if (hitRecently || t - lastMoveAt < 1500) engaged.lastProgress = t;
+		if (t - (engaged.lastProgress || engaged.since) > Math.max(r.stuckSec, 8) * 1000) {
+			skip(fm.gid, `no hit or step for ${Math.max(r.stuckSec, 8)}s`);
+			return;
+		}
+		if (press(pick.i, profile.combat.skills[pick.i], snap)) { engaged.lastProgress = t; return; }
+		setState('Waiting', `${monsterName(fm.cls)}: ${waitText({ why: 'missing', i: pick.i })}`);
+	}
+
 	// ---- the tick -----------------------------------------------------------------------------------------------
 	function tick() {
 		if (!running) return;
@@ -1076,7 +1404,17 @@ export function createEngine(api, { catalog, log = () => {} }) {
 
 		// A jump of more than a few cells between two ticks is a teleport (yours or ours): follow it.
 		if (lastPos && dist(pos[0], pos[1], lastPos[0], lastPos[1]) > 6) onTeleported(pos, map);
-		if (tpPending && t - tpPending > 5000) tpPending = 0;
+		if (tpPending && t - tpPending > 2500) {
+			// The server said it teleported us, but we did not move: never keep using up wings like that.
+			tpPending = 0;
+			tpMissed++;
+			note('teleport-missed', { how: tpHow, n: tpMissed });
+			if (tpMissed >= 2) {
+				tpMissed = 0;
+				tpOffUntil = t + 60000;
+				setState('Searching', `teleporting (${tpHow}) did not move you twice: not teleporting for a minute`);
+			}
+		}
 		// What you can see counts as visited: the 3x3 buckets (36 cells) around you.
 		for (let bx = -1; bx <= 1; bx++) for (let by = -1; by <= 1; by++) visited.set(bucket(pos[0] + bx * 12, pos[1] + by * 12), t);
 		if (lastPos && (pos[0] !== lastPos[0] || pos[1] !== lastPos[1])) { lastMoveAt = t; lastProgressAny = t; }
@@ -1095,13 +1433,21 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			// Escape: get away if we can (the Rest rule then sits down where we land); otherwise keep fighting and healing.
 			if ((!resting || t - lastHitOnMe < 3000) && t >= tpOffUntil && t - lastTpAt > 3000) teleport(`HP ${Math.round(hpPct)}%: getting away`);
 		}
-		// Heal: start at healHp and keep pressing (as fast as the game takes it) until healUntil.
-		if (r.healKey) {
-			if (!healing && hpPct <= r.healHp) healing = true;
-			else if (healing && hpPct >= r.healUntil) healing = false;
-			if (healing && t - lastHealAt >= r.healCd * 1000) { lastHealAt = t; pressKey(r.healKey); }
+		// Heal: from healHp until healUntil, with what you have: Heal, a healing item from the bag, else your key.
+		if (!healing && hpPct <= r.healHp) healing = true;
+		else if (healing && hpPct >= r.healUntil) healing = false;
+		if (healing && t - lastHealAt >= r.healCd * 1000) { lastHealAt = t; healNow(snap); }
+		// Low SP: an SP item from the bag, from spLow until spResume.
+		if (!spDrinking && spPct <= r.spLow && r.spItems && potions.sp.length) spDrinking = true;
+		else if (spDrinking && (spPct >= r.spResume || !potions.sp.length || !r.spItems)) spDrinking = false;
+		if (spDrinking && t - lastSpItemAt >= r.healCd * 1000) { lastSpItemAt = t; useBagItem(potions.sp, 'sp'); }
+		if (t - potionsAt > 5000) { potionsAt = t; refreshPotions(); }
+		if (skillsOnly()) {
+			const idx = attackSkillIdx();
+			if (idx.length && idx.every((i) => !spEnough(profile.combat.skills[i], snap))) lowSp = true;
 		}
-		if (!lowSp && spPct <= r.spLow) lowSp = true;
+		if (spDrinking && !skillsOnly()) lowSp = false; // drinking: keep fighting with skills
+		else if (!lowSp && spPct <= r.spLow && !spDrinking) lowSp = true;
 		else if (lowSp && spPct >= r.spResume) lowSp = false;
 
 		if (t - lastScanAt > 400) scan();
@@ -1111,10 +1457,14 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		if (profile.hunt.portalSafe && t - portalAt > 1000) { portalAt = t; refreshPortal(); }
 		if (!pending && assigned.some((a) => cat(profile.combat.skills[a.idx]?.id)?.t === 'A')) cancelStuckAim();
 
+		if (pending && pending.target && skillsOnly() && !pending.server && (!mobs.has(pending.target) || (snap.target && snap.target.id === pending.target && snap.target.maxHp > 0 && snap.target.hp <= 0))) {
+			note('cast-target-gone', { skill: pending.name });
+			pending = null; // the target died or left: nothing to wait for, and not the skill's fault
+		}
 		if (checkPending(snap)) return; // a skill is being cast: let it finish
 
 		// Rest: sit when HP is low (or SP, in pause mode) and nothing is attacking you; stand up when recovered.
-		const spPause = lowSp && r.spMode === 'pause';
+		const spPause = lowSp && (r.spMode === 'pause' || skillsOnly()); // skills only: no basic attacks, so recover SP
 		const underAttack = t - lastHitOnMe < 3000;
 		if (resting) {
 			if (underAttack) { resting = false; ask('stand', '', 2000); note('rest', { ev: 'hit while sitting: standing up' }); }
@@ -1135,7 +1485,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			}
 		}
 		if (spPause) {
-			setState('Recovering SP', `waiting for ${r.spResume}% SP`);
+			setState('Recovering SP', `${skillsOnly() ? 'insufficient SP for your skills: ' : ''}waiting for ${r.spResume}% SP`);
 			return;
 		}
 		if (portalGuard(pos, t)) return;
@@ -1184,6 +1534,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			// Watchdog: no hit of ours and no step taken for a while, yet "fighting" -- we are stuck. Get out.
 			const stuckAll = Math.max(6, r.stuckSec * 2) * 1000;
 			if (t - lastProgressAny > stuckAll) { unstick(Math.round(stuckAll / 1000)); return; }
+			if (skillsOnly()) { fightSkillsOnly(snap, fm, targetOk, pos, t); return; }
 			if (!targetOk) {
 				// Engage: the game's own attack picks the closest allowed monster.
 				lastAttackCall = t;
@@ -1228,7 +1579,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 				return;
 			}
 			// Skills first.
-			if (!lowSp) {
+			if (!lowSp && !basicOnly()) {
 				const i = nextCombatSkill(snap, fm);
 				if (i !== null && press(i, profile.combat.skills[i], snap)) return;
 				// Skills only and a skill is waiting for its turn: no basic attack in the gap.
@@ -1242,9 +1593,17 @@ export function createEngine(api, { catalog, log = () => {} }) {
 
 		// Nothing to fight.
 		engaged = { gid: 0, since: 0, startPos: null };
+		// "Spam all the time" (AFK in one spot): ground and self attack skills keep going where you stand.
+		if (profile.combat.spam === 'always' && !lowSp && !basicOnly()) {
+			const i = spamHere(snap);
+			if (i !== null) {
+				spamAnywhere = true;
+				try { if (press(i, profile.combat.skills[i], snap)) { idleSince = t; setState('Casting', `${cat(profile.combat.skills[i].id)?.n || 'skill'}: no monster around (spamming all the time)`); return; } } finally { spamAnywhere = false; }
+			}
+		}
 		if (!idleSince) idleSince = t;
 		// A monster that spawned since the last scan: with every monster allowed, let the game's attack find it.
-		if (profile.hunt.mode === 'roam' && !selectedFor(map) && t - lastAttackCall > 250) {
+		if (profile.hunt.mode === 'roam' && !selectedFor(map) && !skillsOnly() && t - lastAttackCall > 250) {
 			lastAttackCall = t;
 			if (api.actions.attackNearest()) { setState('Approaching', 'a monster just appeared'); idleSince = 0; return; }
 		}
@@ -1490,12 +1849,17 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		if (serverOk !== true) await hello();
 		if (serverOk !== true) { setState('Stopped', 'The Huntcraft server script did not answer. Restart the server after enabling the mod.'); return false; }
 		if (!learned) await learnedSkills();
+		if (profile.combat.attackMode === 'skills' && !profile.combat.skills.some((s) => s.on && s.use !== 'buff' && cat(s.id)?.t !== 'U' && skillKind(cat(s.id)).usable)) {
+			setState('Stopped', '"Skills only" needs at least one attack skill in your list (Combat tab), or choose "Skills + basic attacks"');
+			return false;
+		}
 		running = true;
 		anchor = { map: mapKey(snap.map), x: snap.player.position[0], y: snap.player.position[1] };
 		mobs.clear(); blocked.clear(); attackers.clear(); runtime.clear(); approachTries.clear();
 		fails = 0; lowSp = false; idleSince = 0; pending = null; seqIndex = 0; seqWaitSince = 0;
 		goal = null; death = null; deathSpots.length = 0; lootQueue = []; ownHits.clear(); warpEscape = { since: 0, tries: 0 }; portalAt = 0; pickupOk = true; lootBusy = false;
-		lastPos = snap.player.position; tpPending = 0; buffReplyAt = 0; visited.clear(); lastHeading = null; lastProgressAny = now(); gearAt = now(); resting = false; lastHitOnMe = 0; healing = false; roamNoMove = 0; nudgeUntil = 0; tpOffUntil = 0; tpInfoAt = 0; lastAttackCall = 0; buffAskedAt = 0; buffLeft = new Map();
+		engaging = false; engageFailedAt = 0;
+		lastPos = snap.player.position; tpPending = 0; tpMissed = 0; buffReplyAt = 0; visited.clear(); lastHeading = null; lastProgressAny = now(); gearAt = now(); resting = false; lastHitOnMe = 0; healing = false; spDrinking = false; potionsAt = 0; roamNoMove = 0; nudgeUntil = 0; tpOffUntil = 0; tpInfoAt = 0; lastAttackCall = 0; buffAskedAt = 0; buffLeft = new Map();
 		setState('Starting', 'reading your Skill window');
 		await refreshGear();
 		await assignSkills();
@@ -1509,7 +1873,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		await refreshPortal();
 		await scan();
 		clearInterval(timer);
-		timer = setInterval(tick, 100); // v1.5.1: 100 ms (looting and skill presses react faster)
+		timer = setInterval(tick, 100); // v1.5.7: 100 ms (looting and skill presses react faster)
 		setState('Searching', '');
 		tick();
 		return true;
@@ -1536,7 +1900,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	}
 
 	return {
-		hello, learnedSkills, readJob, mapMonsters, setNames, refreshTpInfo, refreshGear,
+		hello, learnedSkills, readJob, mapMonsters, setNames, refreshTpInfo, refreshGear, refreshPotions,
 		start, stop,
 		isRunning: () => running,
 		setProfile(p) { profile = normalizeProfile(p); if (running) { assignSkills(); applyMarks(); applyAutoloot(); } },
@@ -1548,11 +1912,12 @@ export function createEngine(api, { catalog, log = () => {} }) {
 				version: VERSION,
 				components: api.components.current().map((c) => c.name),
 				touchButton: touchButtonState(),
+				camera: cam ? 'seen' : unhookCam ? 'hooked, no frame drawn yet' : 'no render hook',
 				skillWindows: profile.combat.skills.map((x) => ({ skill: cat(x.id)?.a || x.id, windows: skillIcons(x.id).map((w) => w.name) })),
 				gear, state, reason,
 				events: diag.slice(),
 			};
 		},
-		dispose() { stop(''); offDamage?.(); listeners.clear(); try { move?.dispose(); } catch {} },
+		dispose() { stop(''); offDamage?.(); listeners.clear(); try { move?.dispose(); } catch {} try { unhookCam?.(); } catch {} },
 	};
 }

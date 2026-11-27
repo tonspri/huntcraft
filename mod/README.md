@@ -1,4 +1,4 @@
-# Huntcraft v1.5.1
+# Huntcraft v1.5.7
 
 An in-game **Auto Combat** window for Ragnarok Offline. Set up the hunt inside the game, press **Save & Start**,
 and your character hunts the way you configured it. No launcher pages, no JSON files, no GM rights.
@@ -17,7 +17,7 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
 |---|---|
 | Combat | Priority or Sequence rotation, basic attacks on/off, and your skills, with their icons: the character's skills are found by themselves (click one to add it, and a first setup is filled in for you); when each is used (on the target, on yourself in a fight, or "keep buff up"), a condition (target HP, your SP or HP, monsters around you) and a minimum time between uses. Your job is detected (shown next to "Your skills"), and **Suggest <job> setup** fills in a starter rotation for your job family from the skills you have. |
 | Hunting | **Roam the map** (keep walking toward the parts not visited lately, away from warps) or **hold position**. Tick the monsters to hunt on this map (the list comes from the server: what is alive there now); nothing ticked = all monsters. Defend against attackers. |
-| Recovery | Heal key: pressed from one HP% until another, sitting down to rest when HP is low (teleporting away first if monsters are close), low-SP behaviour (keep basic attacks or pause), low HP: teleport away and rest (or stop, if you choose), teleport when nothing is found for a while (the Teleport skill, an Infinite Flywing or Fly Wings, found by themselves), and when to give up on a target that can't be reached. |
+| Recovery | Healing from one HP% until another with what you have (Heal when learned, else the healing item you carry most of; a key only as a fallback), SP items at low SP, sitting down to rest when HP is low (teleporting away first if monsters are close), low-SP behaviour (keep basic attacks or pause), low HP: teleport away and rest (or stop, if you choose), teleport when nothing is found for a while (the Teleport skill, an Infinite Flywing or Fly Wings, found by themselves), and when to give up on a target that can't be reached. |
 | Loot | Nothing, ticked items or everything. The list shows what the monsters on this map drop (with drop rates); tick what you want. Ticked items go on your @alootid list while the hunt runs (if your account may use it); anything you want that still lies where a monster died is walked to and picked up. |
 | Profile | Settings are saved per character. Copy another character's settings, reset, change the start/stop key, window size and text size (Small to Largest), and put the badge back. |
 
@@ -33,7 +33,7 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
   want there, or just a direction, keeping clear of warps. It fights what it meets on the way and then walks on toward
   the same goal, so it does not circle the spot of the last kill. In Hold mode it walks you back to your spot instead.
 - **Teleports.** Teleport yourself whenever you like: the hunt notices the jump and carries on from where you land.
-  Its own teleports use an Infinite Flywing, the Teleport skill (10 SP, from gear too) or one Fly Wing, done by the
+  Its own teleports use what you pick first (an Infinite Flywing, Fly Wings or the Teleport skill), then the others, done by the
   server the way the player could, and never on no-teleport maps.
 - **Skills.** Huntcraft casts your skills from your own Skill window (a double-click on the skill, as you would), at
   the level set there, so your hotbar is never touched. The server still checks
@@ -58,9 +58,13 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
   fell and the hunt teleports away and carries on; without one it returns you to your save point, sits you down and
   stops, saying why.
 - **Loot.** See the Loot tab above. Picking up never happens while something is hitting you.
-- **Basic attacks between skills** on: a swing after every skill. Off (skills only): no basic attacks in the gaps;
-  each skill is pressed again and again, even on cooldown, until the game takes it. Basic attacks only happen when no
-  skill can be used at all (no SP, wrong weapon).
+- **How to attack** (Combat tab): **Skills + basic attacks** (skills when ready, swings in between: fighters,
+  archers), **Skills only** (casters: it targets a monster only when a skill can be cast, casts, then presses the
+  next skill again and again on the same target until the game takes it (cooldown or not); never a basic attack and never walking up to hit;
+  at low SP it sits down to recover) or **Basic attacks only** (attack skills unused; buffs and Heal still are). The
+  Mage family's suggested setup uses Skills only. **Ground skills** (Storm Gust, Lord of Vermilion, Meteor Storm,
+  Arrow Shower…) are placed on the monster you fight. **Sequence** goes down the list in order and presses the next skill until it goes off; a skill that can't be used
+  right now (SP, its condition, weapon) is passed over for that round.
 - **Speed.** The hunt checks 10 times a second; loot is looked for the moment a monster dies; teleporting when
   nothing is found can be set from 1 second.
 - **Gear.** Skills that need a certain weapon or ammo (Double Strafe: a Bow and Arrows; Sonic Blow: a Katar) are
@@ -81,7 +85,7 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 
 - The skill **level** is the one set in your Skill window.
 - A **Support the author** button sits at the top of the window (it copies the link: the game window can't open pages).
-- **Ground skills** (Venom Dust, Abyss Square…) and **toggles** (Hiding, Cloaking) are not used yet.
+- **Traps** and **toggles** (Hiding, Cloaking) are not used yet.
 - **Support skills** are aimed at the monster by the game, so only these are supported, cast on you by the server:
   Enchant Poison, Blessing, Increase AGI, Kyrie Eleison, Aspersio, Assumptio (when they have run out) and Heal (when
   your HP is below the value you set, never at full HP). The server checks your skill level, SP and items.
@@ -108,12 +112,12 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 huntcraft/
 ├── mod.json
 ├── client/index.js                 entry: window, badge, Escape menu button
-├── client/engine-v1.5.1.js        the hunt: targets, skills, movement, recovery
-├── client/ui-v1.5.1.js            the Auto Combat window and the status panel
-├── client/launcher-v1.5.1.js      the badge
-├── client/skills-v1.5.1.json      skill catalog (target type, cooldown, cast time, duration, SP)
-├── client/badge-*-v1.5.1.png
-├── npc/huntcraft-v1.5.1.txt       the @huntcraft server script (bound at level 0)
+├── client/engine-v1.5.7.js        the hunt: targets, skills, movement, recovery
+├── client/ui-v1.5.7.js            the Auto Combat window and the status panel
+├── client/launcher-v1.5.7.js      the badge
+├── client/skills-v1.5.7.json      skill catalog (target type, cooldown, cast time, duration, SP)
+├── client/badge-*-v1.5.7.png
+├── npc/huntcraft-v1.5.7.txt       the @huntcraft server script (bound at level 0)
 └── data/texture/ui/esc_hcr_*.bmp   Escape menu buttons
 ```
 

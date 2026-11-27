@@ -1,4 +1,4 @@
-// Huntcraft v1.5.1: the server half of the in-game Auto Combat window.
+// Huntcraft v1.5.7: the server half of the in-game Auto Combat window.
 // It answers the window's requests with "@@reply" lines (kept out of chat by the client):
 //   hello                 version and era
 //   scan <r>              monsters within r cells of the player: gid,class,x,y,hp%,aggro
@@ -26,9 +26,13 @@
 // Anything a player could not do by hand is refused: walking is ordinary walking on the current map, and the
 // self-buff checks the learned level, the buff not being active, SP and the usual cast rules (unitskilluseid).
 // Bound at level 0 so a normal player account can use it.
--	script	HuntcraftV151	-1,{
+-	script	HuntcraftV157	-1,{
 OnInit:
 	bindatcmd "huntcraft", strnpcinfo(3) + "::OnCmd", 0, 99;
+	// Items that restore HP / SP (the same ids on renewal and pre-renewal). Honey does both. Not used: Yggdrasil Berry/Seed, Royal Jelly (valuable), Ice Cream and Nice Sweet Potato (freeze/stun you).
+	setarray .hpItems[0], 501, 502, 503, 504, 545, 546, 547, 569, 507, 508, 509, 512, 513, 515, 516, 517, 519, 520, 521, 522,
+		529, 530, 531, 532, 534, 535, 538, 539, 544, 550, 551, 518;
+	setarray .spItems[0], 505, 510, 514, 533, 578, 548, 518;
 	end;
 
 OnCmd:
@@ -36,9 +40,15 @@ OnCmd:
 	.@op$ = .@atcmd_parameters$[1];
 	.@me = getcharid(3);
 	getmapxy(.@map$, .@px, .@py, BL_PC);
+	// Dead: do nothing that moves or acts. A warp (teleport) revives a dead character with 1 HP on rAthena
+	// (pc_setpos), leaving the client still showing the death screen: up again, unable to heal or attack.
+	if (Hp <= 0 && (.@op$ == "teleport" || .@op$ == "walk" || .@op$ == "roam" || .@op$ == "nearest" || .@op$ == "goto" || .@op$ == "portal" || .@op$ == "sit" || .@op$ == "stand" || .@op$ == "selfbuff" || .@op$ == "halt")) {
+		dispbottom "@@reply " + .@req$ + " 1/1 NO|dead";
+		end;
+	}
 
 	if (.@op$ == "hello") {
-		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.5.1|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
+		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.5.7|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
 		end;
 	}
 
@@ -54,7 +64,7 @@ OnCmd:
 			if (.@d[UMOB_HP] <= 0 || .@d[UMOB_MAXHP] <= 0) continue;
 			if (.@d[UMOB_MASTERAID] > 0) continue; // a player's own summon or pet-like monster
 			.@aggro = (.@d[UMOB_TARGETID] == .@me) ? 1 : 0;
-			.@e$[.@k] = .@gid[.@i] + "," + .@d[UMOB_CLASS] + "," + .@d[UMOB_X] + "," + .@d[UMOB_Y] + "," + (.@d[UMOB_HP] * 100 / .@d[UMOB_MAXHP]) + "," + .@aggro + ";";
+			.@e$[.@k] = .@gid[.@i] + "," + .@d[UMOB_CLASS] + "," + .@d[UMOB_X] + "," + .@d[UMOB_Y] + "," + ((.@d[UMOB_HP] * 100 + .@d[UMOB_MAXHP] - 1) / .@d[UMOB_MAXHP]) + "," + .@aggro + ";";
 			.@k++;
 		}
 		freeloop(0);
@@ -278,6 +288,20 @@ OnCmd:
 
 	// Teleport means come from the bag by name, so wings added by other mods count too (e.g. Valhalla Rewards'
 	// Infinite Fly Wing, id 99993). S_Wings answers "<infinite id>|<consumable id>|<how many consumable>".
+	// Healing and SP items in the bag: "h|s,<item id>,<inventory index>,<amount>,<name>;" (an item can be both).
+	if (.@op$ == "potions") {
+		getinventorylist;
+		.@k = 0;
+		for (.@i = 0; .@i < @inventorylist_count && .@k < 24; .@i++) {
+			.@id = @inventorylist_id[.@i];
+			.@rec$ = "," + .@id + "," + @inventorylist_idx[.@i] + "," + @inventorylist_amount[.@i] + "," + getitemname(.@id) + ";";
+			if (inarray(.hpItems, .@id) >= 0) { .@e$[.@k] = "h" + .@rec$; .@k++; }
+			if (inarray(.spItems, .@id) >= 0) { .@e$[.@k] = "s" + .@rec$; .@k++; }
+		}
+		.@head$ = "OK|";
+		goto L_Reply;
+	}
+
 	if (.@op$ == "tpinfo") {
 		explode(.@w$, callsub(S_Wings), "|");
 		dispbottom "@@reply " + .@req$ + " 1/1 OK|" + getskilllv(26) + "|" + Sp + "|" + (atoi(.@w$[0]) > 0 ? 1 : 0) + "|" + atoi(.@w$[2]) + "|" + (getmapflag(.@map$, MF_NOTELEPORT) ? 1 : 0) + "|" + .@w$[0] + "|" + .@w$[1] + "|" + callsub(S_Tokens);
@@ -291,24 +315,23 @@ OnCmd:
 		explode(.@w$, callsub(S_Wings), "|");
 		.@inf = atoi(.@w$[0]);
 		.@con = atoi(.@w$[1]);
+		// Your choice first (v1.5.7: the Infinite Flywing is no longer always first), then Infinite Flywing, Fly Wing, skill.
 		.@how$ = "";
-		if (.@inf > 0) .@how$ = "infinite";
-		if (.@how$ == "" && .@pref$ != "wing" && getskilllv(26) > 0 && Sp >= 10) .@how$ = "skill";
+		if (.@pref$ == "wing" && .@con > 0) .@how$ = "wing";
+		if (.@pref$ == "skill" && getskilllv(26) > 0 && Sp >= 10) .@how$ = "skill";
+		if (.@how$ == "" && .@inf > 0) .@how$ = "infinite";
 		if (.@how$ == "" && .@con > 0) .@how$ = "wing";
 		if (.@how$ == "" && getskilllv(26) > 0 && Sp >= 10) .@how$ = "skill";
 		if (.@how$ == "") { dispbottom "@@reply " + .@req$ + " 1/1 NO|nothing"; end; }
 		@huntcraft_tp_tick = gettimetick(0);
 		dispbottom "@@reply " + .@req$ + " 1/1 OK|" + .@how$;
-		if (.@how$ == "skill") {
-			heal 0, -10;           // Teleport Lv 1 costs 10 SP
-			warp "Random", 0, 0;
-			end;
-		}
-		// A wing does exactly what its own item script says (itemskill AL_TELEPORT, or warp "Random" in mods);
-		// a normal wing is used up, an infinite one is not.
-		.@wid = (.@how$ == "infinite") ? .@inf : .@con;
-		if (.@how$ == "wing") delitem .@wid, 1;
-		consumeitem .@wid;
+		// The teleport itself is done here, the way the item or skill does it: a random spot on this map.
+		// (v1.3.4-v1.5.1 ran the wing's own script instead; a Fly Wing's itemskill only works when the player uses
+		// the item, so the wing was used up and nothing happened.)
+		if (.@how$ == "skill") heal 0, -10;   // Teleport Lv 1 costs 10 SP
+		.@wid = .@con;
+		if (.@how$ == "wing") delitem .@wid, 1;   // one wing used up; an infinite one is not
+		warp "Random", 0, 0;
 		end;
 	}
 
@@ -515,7 +538,7 @@ S_Has:
 
 // The status a buff skill puts on its caster, for "refresh when it runs out". -1: not tracked.
 S_BuffStatus:
-	// Generated (v1.5.1) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
+	// Generated (v1.5.7) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
 	switch (getarg(0)) {
 	case 8: return SC_ENDURE; // SM_ENDURE
 	case 10: return SC_SIGHT; // MG_SIGHT

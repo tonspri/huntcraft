@@ -75,5 +75,14 @@ check('npc: commands that end the script on failure are guarded', () => {
 	assert(!/= *explode/.test(code));
 });
 
+check('npc: nothing acts while you are dead; bag items are only listed', () => {
+	// A warp revives a dead character with 1 HP (rAthena pc_setpos): every op that moves or acts is refused while dead.
+	const guard = code.slice(code.indexOf('if (Hp <= 0 &&'), code.indexOf('NO|dead'));
+	for (const op of ['teleport', 'walk', 'roam', 'nearest', 'goto', 'portal', 'sit', 'stand', 'selfbuff', 'halt']) assert(guard.includes(`.@op$ == "${op}"`), op);
+	// "potions" only reads the bag (the client uses the item the way a player does).
+	const pot = code.slice(code.indexOf('if (.@op$ == "potions")'), code.indexOf('if (.@op$ == "tpinfo")'));
+	assert(pot.includes('getinventorylist') && !/delitem|consumeitem|itemheal|percentheal/.test(pot));
+});
+
 console.log(`huntcraft package v${V}: ${results.length} checks passed`);
 for (const r of results) console.log(`  ok  ${r}`);
