@@ -1,4 +1,4 @@
-// Huntcraft v1.5.8: the server half of the in-game Auto Combat window.
+// Huntcraft v1.6.0: the server half of the in-game Auto Combat window.
 // It answers the window's requests with "@@reply" lines (kept out of chat by the client):
 //   hello                 version and era
 //   scan <r>              monsters within r cells of the player: gid,class,x,y,hp%,aggro
@@ -26,13 +26,45 @@
 // Anything a player could not do by hand is refused: walking is ordinary walking on the current map, and the
 // self-buff checks the learned level, the buff not being active, SP and the usual cast rules (unitskilluseid).
 // Bound at level 0 so a normal player account can use it.
--	script	HuntcraftV158	-1,{
+-	script	HuntcraftV160	-1,{
 OnInit:
 	bindatcmd "huntcraft", strnpcinfo(3) + "::OnCmd", 0, 99;
-	// Items that restore HP / SP (the same ids on renewal and pre-renewal). Honey does both. Not used: Yggdrasil Berry/Seed, Royal Jelly (valuable), Ice Cream and Nice Sweet Potato (freeze/stun you).
-	setarray .hpItems[0], 501, 502, 503, 504, 545, 546, 547, 569, 507, 508, 509, 512, 513, 515, 516, 517, 519, 520, 521, 522,
-		529, 530, 531, 532, 534, 535, 538, 539, 544, 550, 551, 518;
-	setarray .spItems[0], 505, 510, 514, 533, 578, 548, 518;
+	// v1.6.0: items that restore HP (h), SP (s) or both (b), from rAthena's item_db_usable (renewal + pre-renewal).
+	// Another healing item in the bag is listed as "u": the player says whether it is for HP or SP. Never used:
+	// Yggdrasil Berry/Seed, Royal Jelly (valuable), Ice Cream and Nice Sweet Potato (freeze/stun you).
+	setarray .hItems[0], 501, 502, 503, 504, 507, 508, 509, 512, 513, 515, 516, 517, 519, 520, 521, 522, 528, 529, 530, 531, 532, 534, 535, 537;
+	setarray .hItems[24], 538, 539, 540, 541, 542, 543, 544, 545, 546, 547, 549, 550, 551, 553, 554, 555, 556, 557, 562, 563, 564, 565, 567, 569;
+	setarray .hItems[48], 570, 571, 572, 574, 575, 577, 579, 580, 581, 584, 586, 588, 589, 590, 597, 598, 599, 663, 11500, 11501, 11503, 11513, 11514, 11515;
+	setarray .hItems[72], 11516, 11517, 11519, 11522, 11523, 11524, 11525, 11530, 11532, 11533, 11534, 11536, 11537, 11548, 11555, 11557, 11558, 11565, 11566, 11567, 11568, 11569, 11570, 11573;
+	setarray .hItems[96], 11574, 11577, 11578, 11580, 11581, 11582, 11592, 11593, 11594, 11595, 11596, 11601, 11602, 11605, 11606, 11608, 11610, 11611, 11612, 11613, 11614, 11615, 11616, 11621;
+	setarray .hItems[120], 11622, 11623, 11627, 11633, 11636, 11638, 11640, 11701, 11704, 11705, 11706, 11713, 12021, 12022, 12196, 12234, 12245, 12271, 12274, 12292, 12331, 12704, 12711, 14522;
+	setarray .hItems[144], 14841, 14908, 22624, 22657, 101394, 1100003, 1100005, 1100006, 1100011, 1100017, 1100019, 1100022, 1100029, 1100032, 1100033, 1100036;
+	setarray .sItems[0], 505, 510, 514, 533, 548, 568, 578, 596, 680, 11502, 11504, 11505, 11518, 11520, 11526, 11531, 11535, 11549, 11556, 11572, 11609, 11624, 11625, 11628;
+	setarray .sItems[24], 11634, 11637, 11639, 11641, 11703, 11707, 12195, 12275, 12293, 12332, 12436, 14523, 101393, 1100004, 1100010, 1100012, 1100014, 1100016, 1100018, 1100020, 1100021, 1100028, 1100034, 1100035;
+	setarray .bItems[0], 500, 518, 552, 558, 559, 560, 561, 566, 573, 576, 582, 583, 587, 591, 592, 593, 594, 595, 669, 685, 11506, 11507, 11508, 11509;
+	setarray .bItems[24], 11510, 11511, 11512, 11521, 11527, 11528, 11529, 11538, 11539, 11540, 11541, 11542, 11543, 11544, 11545, 11546, 11547, 11550, 11562, 11583, 11584, 11585, 11586, 11587;
+	setarray .bItems[48], 11588, 11589, 11590, 11626, 11630, 11631, 11632, 11708, 11709, 11710, 11711, 11712, 12133, 12188, 12192, 12197, 12226, 12227, 12228, 12229, 12230, 12231, 12233, 12257;
+	setarray .bItems[72], 12322, 12335, 12336, 12337, 12601, 12624, 12709, 14524, 22686, 23042, 23660, 100848, 101126, 101322, 1100013, 1100015;
+	setarray .never[0], 607, 608, 526, 536, 12360;
+	// Item buffs (stat foods, Concentration/Awakening/Berserk Potions, ATK/MATK potions) and the status each gives.
+	setarray .bfId[0], 645, 656, 657, 678, 682, 683, 684, 11551, 11552, 11553, 11554, 12030, 12031, 12041, 12042, 12043, 12044, 12045, 12046, 12047, 12048, 12049, 12050, 12051;
+	setarray .bfId[24], 12052, 12053, 12054, 12055, 12056, 12057, 12058, 12059, 12060, 12061, 12062, 12063, 12064, 12065, 12066, 12067, 12068, 12069, 12070, 12071, 12072, 12073, 12074, 12075;
+	setarray .bfId[48], 12076, 12077, 12078, 12079, 12080, 12081, 12082, 12083, 12084, 12085, 12086, 12087, 12088, 12089, 12090, 12091, 12092, 12093, 12094, 12095, 12096, 12097, 12098, 12099;
+	setarray .bfId[72], 12100, 12101, 12102, 12122, 12123, 12124, 12131, 12142, 12191, 12202, 12203, 12204, 12205, 12206, 12207, 12232, 12241, 12242, 12243, 12250, 12251, 12252, 12253, 12254;
+	setarray .bfId[96], 12255, 12266, 12267, 12268, 12269, 12270, 12272, 12273, 12310, 12319, 12320, 12414, 12445, 12446, 12447, 12448, 12449, 12450, 12501, 12502, 12503, 12504, 12505, 12506;
+	setarray .bfId[120], 12646, 12884, 12885, 12886, 14509, 14510, 14511, 14525, 14526, 14530, 14531, 14551, 14552, 14553, 14554, 14555, 14556, 14557, 14558, 14559, 14560, 14561, 14562, 14563;
+	setarray .bfId[144], 14564, 14565, 14566, 14567, 14568, 14575, 14576, 14577, 14578, 14579, 14580, 14601, 14616, 14617, 14618, 14619, 14620, 14621, 14849, 14850, 14851, 14852, 14853, 14854;
+	setarray .bfId[168], 14862, 22542, 22543, 22544, 22553, 22675, 22773, 23047, 23221, 23222, 23223, 23224, 23225, 23226, 23320, 23549, 23550, 23551, 23552, 23612, 23733, 100075, 100076, 100077;
+	setarray .bfId[192], 100078, 100079, 100080, 100316, 101336, 101337, 101513, 101514, 102121;
+	setarray .bfSc[0], SC_ASPDPOTION0, SC_ASPDPOTION1, SC_ASPDPOTION2, SC_ASPDPOTION3, SC_ATKPOTION, SC_MATKPOTION, SC_ATKPOTION, SC_STRFOOD, SC_AGIFOOD, SC_VITFOOD, SC_DEXFOOD, SC_ATKPOTION, SC_MATKPOTION, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD, SC_INTFOOD, SC_INTFOOD, SC_INTFOOD, SC_INTFOOD, SC_INTFOOD, SC_VITFOOD;
+	setarray .bfSc[24], SC_VITFOOD, SC_VITFOOD, SC_VITFOOD, SC_VITFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD;
+	setarray .bfSc[48], SC_INTFOOD, SC_INTFOOD, SC_INTFOOD, SC_INTFOOD, SC_INTFOOD, SC_VITFOOD, SC_VITFOOD, SC_VITFOOD, SC_VITFOOD, SC_VITFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_LUKFOOD;
+	setarray .bfSc[72], SC_LUKFOOD, SC_FLEEFOOD, SC_HITFOOD, SC_HITFOOD, SC_FLEEFOOD, SC_BATKFOOD, SC_LUKFOOD, SC_AGIFOOD, SC_ASPDPOTION0, SC_FOOD_STR_CASH, SC_FOOD_AGI_CASH, SC_FOOD_INT_CASH, SC_FOOD_DEX_CASH, SC_FOOD_LUK_CASH, SC_FOOD_VIT_CASH, SC_ASPDPOTION1, SC_ASPDPOTION0, SC_ASPDPOTION1, SC_ASPDPOTION2, SC_STRFOOD, SC_AGIFOOD, SC_INTFOOD, SC_DEXFOOD, SC_LUKFOOD;
+	setarray .bfSc[96], SC_VITFOOD, SC_HITFOOD, SC_FLEEFOOD, SC_ATKPOTION, SC_ATKPOTION, SC_MATKPOTION, SC_HITFOOD, SC_FLEEFOOD, SC_FLEEFOOD, SC_ATKPOTION, SC_HITFOOD, SC_ASPDPOTION0, SC_STRFOOD, SC_AGIFOOD, SC_INTFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_VITFOOD, SC_STRFOOD, SC_AGIFOOD, SC_INTFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_VITFOOD;
+	setarray .bfSc[120], SC_LUKFOOD, SC_ASPDPOTION0, SC_ASPDPOTION1, SC_ASPDPOTION2, SC_ASPDPOTION0, SC_ASPDPOTION1, SC_ASPDPOTION2, SC_ATKPOTION, SC_MATKPOTION, SC_FLEEFOOD, SC_HITFOOD, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD, SC_INTFOOD, SC_INTFOOD, SC_INTFOOD, SC_VITFOOD, SC_VITFOOD, SC_VITFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_AGIFOOD, SC_DEXFOOD;
+	setarray .bfSc[144], SC_DEXFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_LUKFOOD, SC_STRFOOD, SC_INTFOOD, SC_VITFOOD, SC_AGIFOOD, SC_DEXFOOD, SC_LUKFOOD, SC_FLEEFOOD, SC_FOOD_STR_CASH, SC_FOOD_VIT_CASH, SC_FOOD_AGI_CASH, SC_FOOD_INT_CASH, SC_FOOD_DEX_CASH, SC_FOOD_LUK_CASH, SC_VITFOOD, SC_LUKFOOD, SC_DEXFOOD, SC_INTFOOD, SC_AGIFOOD, SC_STRFOOD;
+	setarray .bfSc[168], SC_FLEEFOOD, SC_ASPDPOTION0, SC_ASPDPOTION2, SC_ASPDPOTION1, SC_BATKFOOD, SC_INTFOOD, SC_ASPDPOTION0, SC_FLEEFOOD, SC_FOOD_DEX_CASH, SC_FOOD_LUK_CASH, SC_FOOD_STR_CASH, SC_FOOD_VIT_CASH, SC_FOOD_AGI_CASH, SC_FOOD_INT_CASH, SC_HITFOOD, SC_HITFOOD, SC_ATKPOTION, SC_ASPDPOTION0, SC_MATKPOTION, SC_FLEEFOOD, SC_FLEEFOOD, SC_STRFOOD, SC_STRFOOD, SC_STRFOOD;
+	setarray .bfSc[192], SC_STRFOOD, SC_STRFOOD, SC_STRFOOD, SC_FLEEFOOD, SC_FOOD_DEX_CASH, SC_FOOD_VIT_CASH, SC_FOOD_STR_CASH, SC_FOOD_INT_CASH, SC_FOOD_AGI_CASH;
 	end;
 
 OnCmd:
@@ -48,7 +80,7 @@ OnCmd:
 	}
 
 	if (.@op$ == "hello") {
-		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.5.8|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
+		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.6.0|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
 		end;
 	}
 
@@ -68,7 +100,7 @@ OnCmd:
 			.@k++;
 		}
 		freeloop(0);
-		.@head$ = "OK|" + .@map$ + "|" + .@px + "|" + .@py + "|";
+		.@head$ = "OK|" + .@map$ + "|" + .@px + "|" + .@py + "|" + (Weight * 100 / max(1, MaxWeight)) + "|"; // v1.6.0: weight %
 		goto L_Reply;
 	}
 
@@ -137,7 +169,7 @@ OnCmd:
 			.@id = atoi(.@ids$[.@i]);
 			.@sc = callsub(S_BuffStatus, .@id);
 			.@left = -1;
-			if (.@sc >= 0) .@left = getstatus(.@sc, 0) ? getstatus(.@sc, 5) : 0;
+			if (.@sc >= 0) { .@left = 0; if (getstatus(.@sc, 0)) { .@left = getstatus(.@sc, 5); if (.@left <= 0) .@left = 3600000; } } // a toggle never runs out
 			.@e$[.@k] = .@id + ":" + .@left + ";";
 			.@k++;
 		}
@@ -292,11 +324,32 @@ OnCmd:
 	if (.@op$ == "potions") {
 		getinventorylist;
 		.@k = 0;
-		for (.@i = 0; .@i < @inventorylist_count && .@k < 24; .@i++) {
+		for (.@i = 0; .@i < @inventorylist_count && .@k < 30; .@i++) {
 			.@id = @inventorylist_id[.@i];
-			.@rec$ = "," + .@id + "," + @inventorylist_idx[.@i] + "," + @inventorylist_amount[.@i] + "," + getitemname(.@id) + ";";
-			if (inarray(.hpItems, .@id) >= 0) { .@e$[.@k] = "h" + .@rec$; .@k++; }
-			if (inarray(.spItems, .@id) >= 0) { .@e$[.@k] = "s" + .@rec$; .@k++; }
+			if (getiteminfo(.@id, ITEMINFO_TYPE) != IT_HEALING || inarray(.never, .@id) >= 0 || inarray(.bfId, .@id) >= 0) continue;
+			.@t$ = "u";
+			if (inarray(.hItems, .@id) >= 0) .@t$ = "h";
+			else if (inarray(.sItems, .@id) >= 0) .@t$ = "s";
+			else if (inarray(.bItems, .@id) >= 0) .@t$ = "b";
+			.@e$[.@k] = .@t$ + "," + .@id + "," + @inventorylist_idx[.@i] + "," + @inventorylist_amount[.@i] + "," + getitemname(.@id) + ";";
+			.@k++;
+		}
+		.@head$ = "OK|";
+		goto L_Reply;
+	}
+
+	// v1.6.0: item buffs in the bag and how long their status has left (0 = not on you). Read-only.
+	if (.@op$ == "itembuffs") {
+		getinventorylist;
+		.@k = 0;
+		for (.@i = 0; .@i < @inventorylist_count && .@k < 30; .@i++) {
+			.@id = @inventorylist_id[.@i];
+			.@j = inarray(.bfId, .@id);
+			if (.@j < 0) continue;
+			.@left = 0;
+			if (getstatus(.bfSc[.@j], 0)) .@left = getstatus(.bfSc[.@j], 5);
+			.@e$[.@k] = .@id + "," + @inventorylist_idx[.@i] + "," + @inventorylist_amount[.@i] + "," + .@left + "," + getitemname(.@id) + ";";
+			.@k++;
 		}
 		.@head$ = "OK|";
 		goto L_Reply;
@@ -315,7 +368,7 @@ OnCmd:
 		explode(.@w$, callsub(S_Wings), "|");
 		.@inf = atoi(.@w$[0]);
 		.@con = atoi(.@w$[1]);
-		// Your choice first (v1.5.8: the Infinite Flywing is no longer always first), then Infinite Flywing, Fly Wing, skill.
+		// Your choice first (v1.6.0: the Infinite Flywing is no longer always first), then Infinite Flywing, Fly Wing, skill.
 		.@how$ = "";
 		if (.@pref$ == "wing" && .@con > 0) .@how$ = "wing";
 		if (.@pref$ == "skill" && getskilllv(26) > 0 && Sp >= 10) .@how$ = "skill";
@@ -464,18 +517,20 @@ OnCmd:
 	if (.@op$ == "selfbuff") {
 		.@id = atoi(.@atcmd_parameters$[2]);
 		.@lv = atoi(.@atcmd_parameters$[3]);
-		.@heal = (.@id == 28);
+		.@heal = callsub(S_SelfHeal, .@id);
 		.@sc = -1;
 		if (!.@heal) {
-			.@sc = callsub(S_SelfSupport, .@id);
-			if (.@sc < 0) { dispbottom "@@reply " + .@req$ + " 1/1 NO|unsupported"; end; }
+			.@sc = callsub(S_SelfSupport, .@id); // a status, or -3 a cure, -4 no status, -1 not for yourself
+			if (.@sc == -1) { dispbottom "@@reply " + .@req$ + " 1/1 NO|unsupported"; end; }
 		}
 		.@has = getskilllv(.@id);
 		if (.@has <= 0) { dispbottom "@@reply " + .@req$ + " 1/1 NO|notlearned"; end; }
 		if (.@lv <= 0 || .@lv > .@has) .@lv = .@has;
 		if (.@heal) {
 			if (Hp * 100 >= MaxHp * 95) { dispbottom "@@reply " + .@req$ + " 1/1 NO|full"; end; }
-		} else if (getstatus(.@sc, 0)) { dispbottom "@@reply " + .@req$ + " 1/1 NO|active"; end; }
+		} else if (.@sc == -3) {
+			if (!callsub(S_Afflicted, .@id)) { dispbottom "@@reply " + .@req$ + " 1/1 NO|full"; end; } // nothing to cure
+		} else if (.@sc >= 0 && getstatus(.@sc, 0)) { dispbottom "@@reply " + .@req$ + " 1/1 NO|active"; end; }
 		if (gettimetick(0) - @huntcraft_buff_tick < 1500) { dispbottom "@@reply " + .@req$ + " 1/1 NO|busy"; end; }
 		@huntcraft_buff_tick = gettimetick(0);
 		unitskilluseid .@me, .@id, .@lv, .@me;
@@ -538,8 +593,19 @@ S_Has:
 
 // The status a buff skill puts on its caster, for "refresh when it runs out". -1: not tracked.
 S_BuffStatus:
-	// Generated (v1.5.8) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
+	// Generated (v1.6.0) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
 	switch (getarg(0)) {
+	case 479: return SC_CP_WEAPON; // CR_FULLPROTECTION (all four; v1.6.0)
+	case 446: return SC_ASPDPOTION2; // AM_BERSERKPITCHER (v1.6.0)
+	case 412: return SC_READYSTORM; // TK_READYSTORM (v1.6.0: stances, kept switched on)
+	case 414: return SC_READYDOWN; // TK_READYDOWN
+	case 416: return SC_READYTURN; // TK_READYTURN
+	case 418: return SC_READYCOUNTER; // TK_READYCOUNTER
+	case 2575: return SC_LUNARSTANCE; // SJ_LUNARSTANCE
+	case 2578: return SC_STARSTANCE; // SJ_STARSTANCE
+	case 2583: return SC_UNIVERSESTANCE; // SJ_UNIVERSESTANCE
+	case 2591: return SC_SUNSTANCE; // SJ_SUNSTANCE
+	case 5255: return SC_GUARD_STANCE; // IG_GUARD_STANCE
 	case 8: return SC_ENDURE; // SM_ENDURE
 	case 10: return SC_SIGHT; // MG_SIGHT
 	case 24: return SC_RUWACH; // AL_RUWACH
@@ -915,6 +981,70 @@ S_SelfSupport:
 	case 5419: return SC_TALISMAN_OF_WARRIOR; // SOA_TALISMAN_OF_WARRIOR
 	case 5420: return SC_TALISMAN_OF_MAGICIAN; // SOA_TALISMAN_OF_MAGICIAN
 	case 5423: return SC_TALISMAN_OF_FIVE_ELEMENTS; // SOA_TALISMAN_OF_FIVE_ELEMENTS
+	// v1.6.0: more support skills on yourself (generated from huntcraft-support-v1.6.0.json and S_BuffStatus)
+	case 35: return -3; // AL_CURE (cure)
+	case 53: return -3; // TF_DETOXIFY (cure)
+	case 71: return -3; // PR_SLOWPOISON (cure)
+	case 72: return -3; // PR_STRECOVERY (cure)
+	case 234: return SC_CP_WEAPON; // AM_CP_WEAPON
+	case 235: return SC_CP_SHIELD; // AM_CP_SHIELD
+	case 236: return SC_CP_ARMOR; // AM_CP_ARMOR
+	case 237: return SC_CP_HELM; // AM_CP_HELM
+	case 262: return -4; // MO_ABSORBSPIRITS
+	case 280: return SC_FIREWEAPON; // SA_FLAMELAUNCHER
+	case 281: return SC_WATERWEAPON; // SA_FROSTWEAPON
+	case 282: return SC_WINDWEAPON; // SA_LIGHTNINGLOADER
+	case 283: return SC_EARTHWEAPON; // SA_SEISMICWEAPON
+	case 446: return SC_ASPDPOTION2; // AM_BERSERKPITCHER
+	case 462: return SC_KAIZEL; // SL_KAIZEL
+	case 463: return SC_KAAHI; // SL_KAAHI
+	case 464: return SC_KAUPE; // SL_KAUPE
+	case 465: return SC_KAITE; // SL_KAITE
+	case 479: return SC_CP_WEAPON; // CR_FULLPROTECTION
+	case 2026: return -3; // GC_ANTIDOTE (cure)
+	case 2345: return -3; // SR_GENTLETOUCH_CURE (cure)
+	case 2425: return SC_GLOOMYDAY; // WM_GLOOMYDAY
+	case 2515: return SC_SECRAMENT; // AB_SECRAMENT
+	case 2537: return SC_ODINS_POWER; // ALL_ODINS_POWER
+	case 2543: return SC_PROTECTION; // ALL_RAY_OF_PROTECTION
+	case 2596: return SC_SOULGOLEM; // SP_SOULGOLEM
+	case 2597: return SC_SOULSHADOW; // SP_SOULSHADOW
+	case 2598: return SC_SOULFALCON; // SP_SOULFALCON
+	case 2599: return SC_SOULFAIRY; // SP_SOULFAIRY
+	case 3025: return SC_KAGEMUSYA; // KG_KAGEMUSYA
+	case 3027: return SC_GENSOU; // OB_OBOROGENSOU
+	case 3031: return -3; // ECL_SNOWFLIP (cure)
+	case 3032: return -3; // ECL_PEONYMAMY (cure)
+	case 3033: return -3; // ECL_SADAGUI (cure)
+	case 3034: return -3; // ECL_SEQUOIADUST (cure)
+	case 5269: return SC_MEDIALE; // CD_MEDIALE_VOTUM
+	case 5299: return SC_D_MACHINE; // MT_D_MACHINE
+	case 5339: return SC_PROTECTSHADOWEQUIP; // BO_ADVANCE_PROTECTION
+	case 5368: return -4; // EM_INCREASING_ACTIVITY
+	case 5448: return SC_BLESSING_OF_M_CREATURES; // SH_BLESSING_OF_MYSTICAL_CREATURES
+	case 6591: return -4; // AT_AERO_SYNC
 	}
 	return -1;
+
+// v1.6.0: heal skills, cast on you when HP is not full: Heal, Aid Potion, Highness Heal, Tuna Belly, Dilectio Heal.
+S_SelfHeal:
+	switch (getarg(0)) {
+	case 28: return 1; // AL_HEAL
+	case 231: return 1; // AM_POTIONPITCHER
+	case 2051: return 1; // AB_HIGHNESSHEAL
+	case 5038: return 1; // SU_TUNABELLY
+	case 5280: return 1; // CD_DILECTIO_HEAL
+	}
+	return 0;
+
+// v1.6.0: is there something for this cure skill to cure?
+S_Afflicted:
+	switch (getarg(0)) {
+	case 35: return getstatus(SC_SILENCE, 0) + getstatus(SC_BLIND, 0) + getstatus(SC_CONFUSION, 0); // AL_CURE
+	case 53: return getstatus(SC_POISON, 0); // TF_DETOXIFY
+	case 71: return getstatus(SC_POISON, 0); // PR_SLOWPOISON
+	case 72: return getstatus(SC_FREEZE, 0) + getstatus(SC_STONE, 0) + getstatus(SC_STUN, 0) + getstatus(SC_SLEEP, 0); // PR_STRECOVERY
+	case 2026: return getstatus(SC_POISON, 0) + getstatus(SC_DPOISON, 0); // GC_ANTIDOTE
+	}
+	return getstatus(SC_POISON, 0) + getstatus(SC_DPOISON, 0) + getstatus(SC_SILENCE, 0) + getstatus(SC_BLIND, 0) + getstatus(SC_CONFUSION, 0) + getstatus(SC_CURSE, 0) + getstatus(SC_SLEEP, 0) + getstatus(SC_BLEEDING, 0) + getstatus(SC_STUN, 0) + getstatus(SC_FREEZE, 0) + getstatus(SC_STONE, 0);
 }

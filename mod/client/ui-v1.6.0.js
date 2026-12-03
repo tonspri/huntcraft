@@ -1,5 +1,5 @@
-// Huntcraft v1.5.8: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.5.8.js';
+// Huntcraft v1.6.0: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.6.0.js';
 
 const SUPPORT_URL = 'https://buymeacoffee.com/miisteryap';
 // Size choices, like Item Collection: the window in pixels and the text as a factor. Kept per browser.
@@ -57,7 +57,7 @@ const FAMILIES = {
 		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
 	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
 };
-// v1.5.8: renewal jobs.
+// v1.6.0: renewal jobs.
 const RENEWAL = {
 	swordman: [
 		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
@@ -222,6 +222,10 @@ td.name .k.srv { background: linear-gradient(#ffe7a8, var(--gold)); color: #5a3d
 .chip { padding: 2px 9px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-size: 11px; }
 .chip.yes { border-color: rgba(47, 138, 85, .45); background: #e6f6ec; color: #2f6b47; }
 .chip.no { color: #a5a7c2; }
+button.chip { cursor: pointer; font: inherit; font-size: 11px; }
+button.chip:hover { border-color: var(--blue, #4a78d8); }
+button.chip.off { text-decoration: line-through; color: #a5a7c2; background: #f4f4f8; }
+button.chip.ask { border-style: dashed; color: #8a6d1f; background: #fff8e6; }
 .ic { width: 24px; height: 24px; flex: none; image-rendering: pixelated; border-radius: 6px; background: linear-gradient(#eef2fc, #dfe6fa); border: 1px solid var(--line); vertical-align: middle; object-fit: contain; }
 .ic.big { width: 28px; height: 28px; }
 .sst { display: block; font-size: 10px; }
@@ -454,6 +458,21 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			case 'resetBadge': onResetBadge(); flash('The badge is back by RODEX'); break;
 			case 'tpCheck': engine.refreshTpInfo().then(() => renderTab()); break;
 			case 'potCheck': engine.refreshPotions().then(() => renderTab()); break;
+			case 'ibCheck': engine.refreshItemBuffs().then(() => renderTab()); break;
+			case 'healSkill': draft.recovery.healSkill = !draft.recovery.healSkill; changed(); break;
+			case 'potSkip': {
+				const id = Number(el.dataset.id), r = draft.recovery;
+				r.skipItems = r.skipItems.includes(id) ? r.skipItems.filter((x) => x !== id) : [...r.skipItems, id];
+				changed();
+				break;
+			}
+			case 'potKind': { // an item the mod doesn't know: not used -> HP -> SP -> not used
+				const id = Number(el.dataset.id), k = draft.recovery.itemKinds;
+				const next = { '': 'h', h: 's', s: '' }[k[id] || ''];
+				if (next) k[id] = next; else delete k[id];
+				changed();
+				break;
+			}
 		}
 	}
 	function confirmReset(el) {
@@ -514,6 +533,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			case 'healKey': r.healKey = el.value.trim().toUpperCase(); break;
 			case 'healItems': r.healItems = el.checked; break;
 			case 'spItems': r.spItems = el.checked; break;
+			case 'spKey': r.spKey = el.value.trim().toUpperCase(); break;
+			case 'itemBuff': { const id = Number(el.value); r.itemBuffs = el.checked ? [...new Set([...r.itemBuffs, id])] : r.itemBuffs.filter((x) => x !== id); break; }
 			case 'tpPref': r.tpPref = el.value; break;
 			case 'healHp': r.healHp = num(); break;
 			case 'healCd': r.healCd = num(); break;
@@ -537,12 +558,12 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			default: return;
 		}
 		dirty = true;
-		if (['critAction', 'mode', 'attackMode', 'spam', 'use', 'cond', 'huntMode', 'mob', 'idleTp', 'healKey', 'stuckSec', 'lootMode', 'lootItem'].includes(f)) renderTab();
+		if (['critAction', 'mode', 'attackMode', 'spam', 'use', 'cond', 'huntMode', 'mob', 'idleTp', 'healKey', 'spKey', 'itemBuff', 'stuckSec', 'lootMode', 'lootItem'].includes(f)) renderTab();
 		renderFoot(engine.view());
 	}
 
 	// ---------------------------------------------------------------- data from the server
-	// v1.5.8: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
+	// v1.6.0: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
 	// game refuses at once used to redraw the tab, which asked again at once: an endless loop that froze the game.)
 	let learnedBusy = null, learnedFailedAt = 0;
 	function refreshLearned(force) {
@@ -725,7 +746,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				<button class="b gold" data-act="suggest" style="margin-left:auto">${suggestLabel}</button></div>
 			${learned ? (chips.length ? `<div class="skgrid">${chips.join('')}</div>` : '<div class="muted">Every skill you have is already in the list.</div>') : learnedFailedAt ? '<div class="warn">No answer from the server script: is Huntcraft switched on, and did you press Apply &amp; restart after updating? Trying again every few seconds.</div>' : '<div class="muted">Reading your skills…</div>'}
 			<div class="muted" style="margin-top:6px">Skills are cast from your Skill window, at the level set there, so your hotbar stays as it is.
-			Ground skills and toggles (Hiding, Cloaking) are left out for now. Support skills marked ★ (Blessing, Increase AGI, Kyrie Eleison, Assumptio, Enchant Poison…) are cast on you by the server when they run out, and Heal when your HP is low.</div>`;
+			Ground skills and traps are placed on the monster you fight (Safety Wall, Pneuma, Sanctuary, Volcano and the like where you stand). Toggles (Maximize Power, Auto Guard, stances…) are switched on whenever they are off. Support skills marked ★ are cast on you by the server: buffs when they run out, Heal and Aid Potion when you are hurt, Cure and Detoxify when there is something to cure. Skills that hide or move you, or that need another player, are not used.</div>`;
 		paintIcons(pane('combat'));
 		paintStatus(v);
 		if (!learned && Date.now() - learnedFailedAt > 5000) refreshLearned(false);
@@ -843,9 +864,26 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			? (rowKeys.includes(r.healKey) ? ' <span class="warn">this key is on the skill row</span>' : ' <span class="ok">hotbar key</span>')
 			: ' <span class="muted">sent as a key press (a key you bound yourself)</span>';
 		const chip = (yes, text) => `<span class="chip ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✕'} ${esc(text)}</span>`;
-		const pots = v.potions || { hp: [], sp: [] };
-		const bagChips = (list, none) => (list.length ? list.map((p) => chip(true, `${p.name || 'item ' + p.id} ×${p.amt}`)).join('') : chip(false, none));
+		const pots = v.potions || { hp: [], sp: [], all: [] };
+		const all = pots.all || [];
+		// v1.6.0: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
+		const kindOf = (p) => (p.k === 'u' ? r.itemKinds[p.id] || '' : p.k);
+		const itemChip = (p) => {
+			const off = r.skipItems.includes(p.id);
+			return `<button class="chip ${off ? 'off' : 'yes'}" data-act="potSkip" data-id="${p.id}" title="${off ? 'Skipped: click to use it again' : 'Click to skip this item'}">${off ? '✕' : '✔'} ${esc(p.name || 'item ' + p.id)} ×${p.amt}</button>`;
+		};
+		const bagChips = (want, none) => {
+			const list = all.filter((p) => { const k = kindOf(p); return k === want || k === 'b'; });
+			return list.length ? list.map(itemChip).join('') : chip(false, none);
+		};
+		const unknown = all.filter((p) => p.k === 'u');
+		const unknownChips = unknown.map((p) => { const k = r.itemKinds[p.id] || ''; return `<button class="chip ${k ? 'yes' : 'ask'}" data-act="potKind" data-id="${p.id}" title="Click: for HP, for SP, or not used">${esc(p.name || 'item ' + p.id)} ×${p.amt}: ${k === 'h' ? 'for HP' : k === 's' ? 'for SP' : 'not used'}</button>`; }).join('');
 		const healLearned = learned?.get(28) || 0;
+		const healChip = healLearned ? `<button class="chip ${r.healSkill ? 'yes' : 'off'}" data-act="healSkill" title="${r.healSkill ? 'Click to stop using Heal for healing' : 'Click to use Heal again'}">${r.healSkill ? '✔' : '✕'} Heal Lv ${healLearned}</button>` : '';
+		const ib = v.itemBuffs || [];
+		if (!renderRecovery.ibAsked) { renderRecovery.ibAsked = true; engine.refreshItemBuffs().then(() => { if (tab === 'recovery') renderTab(); }); }
+		const ibRows = ib.length ? ib.map((x) => `<label class="chip ${r.itemBuffs.includes(x.id) ? 'yes' : ''}"><input type="checkbox" data-f="itemBuff" value="${x.id}" ${r.itemBuffs.includes(x.id) ? 'checked' : ''}> ${esc(x.name || 'item ' + x.id)} ×${x.amt}${x.left > 0 ? ` <span class="muted">(on you, ${Math.ceil(x.left / 60000)} min)</span>` : ''}</label>`).join('')
+			: chip(false, 'no stat foods or ASPD/ATK potions in your bag');
 		if (!potsAsked) { potsAsked = true; engine.refreshPotions().then(() => { if (tab === 'recovery') renderTab(); }); }
 		const tpLine = !tp ? '<span class="muted">Checking what you can teleport with…</span>'
 			: `<div class="chips">${chip(tp.skill > 0, `Teleport skill${tp.skill > 0 ? ` Lv ${tp.skill}` : ''}`)}${chip(tp.infinite, 'Infinite Flywing')}${chip(tp.wings > 0, `Fly Wings ×${tp.wings}`)}</div>
@@ -854,17 +892,25 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		pane('recovery').innerHTML = `
 			<h4>Healing</h4>
 			<div class="row">When HP ≤ <input type="number" min="1" max="99" data-f="healHp" value="${r.healHp}">%, heal until HP ≥ <input type="number" min="5" max="100" data-f="healUntil" value="${r.healUntil}">% with what you have:</div>
-			<div class="row"><div class="chips">${healLearned ? chip(true, `Heal Lv ${healLearned}`) : ''}${bagChips(pots.hp, 'no healing items in your bag')}</div><button class="mini" data-act="potCheck" title="Check the bag again">↻</button></div>
+			<div class="row"><div class="chips">${healChip}${bagChips('h', 'no healing items in your bag')}</div><button class="mini" data-act="potCheck" title="Check the bag again">↻</button></div>
+			<div class="muted">Click an item (or Heal) to skip it; click again to use it.</div>
+			${unknown.length ? `<div class="row">Other healing items in your bag: <div class="chips">${unknownChips}</div></div><div class="muted">Huntcraft doesn't know these. Click one to use it for HP, click again for SP.</div>` : ''}
 			<div class="row"><label><input type="checkbox" data-f="healItems" ${r.healItems ? 'checked' : ''}> Use healing items from your bag</label>
 				<span class="muted">(Heal first when you have it; then the item you carry most of)</span></div>
 			<div class="row">Otherwise press key <input type="text" data-f="healKey" value="${esc(r.healKey)}" placeholder="off" style="width:44px" title="Only needed for something Huntcraft does not find by itself">${healNote}</div>
 			<h4>Low SP</h4>
-			<div class="row"><div class="chips">${bagChips(pots.sp, 'no SP items in your bag')}</div></div>
+			<div class="row"><div class="chips">${bagChips('s', 'no SP items in your bag')}</div></div>
 			<div class="row"><label><input type="checkbox" data-f="spItems" ${r.spItems ? 'checked' : ''}> Drink SP items from your bag at SP ≤ the value below, until SP ≥ the resume value</label></div>
+			<div class="row">Otherwise press key <input type="text" data-f="spKey" value="${esc(r.spKey)}" placeholder="off" style="width:44px" title="For an SP item Huntcraft doesn't use by itself"></div>
 			<div class="row">At SP ≤ <input type="number" min="0" max="95" data-f="spLow" value="${r.spLow}">%
 				<select data-f="spMode"><option value="basic" ${r.spMode === 'basic' ? 'selected' : ''}>keep fighting with basic attacks</option><option value="pause" ${r.spMode === 'pause' ? 'selected' : ''}>pause combat</option></select>
 				until SP ≥ <input type="number" min="1" max="100" data-f="spResume" value="${r.spResume}">%</div>
 			${draft.combat.attackMode === 'skills' ? '<div class="muted">You attack with skills only (Combat tab), so at low SP, or when no attack skill can be paid for, it sits down to recover instead.</div>' : ''}
+			<h4>Item buffs</h4>
+			<div class="row"><div class="chips">${ibRows}</div><button class="mini" data-act="ibCheck" title="Check the bag again">↻</button></div>
+			<div class="muted">Tick the stat foods and potions (Concentration, Awakening, Berserk…) to keep up: each is used when its effect has run out.</div>
+			<h4>Weight</h4>
+			<div class="muted">At 80% weight it stops picking up loot; at 90% the game blocks attacks and skills, so the hunt stops and says why.</div>
 			<h4>Teleport</h4>
 			<div class="row">${tpLine}<button class="mini" data-act="tpCheck" title="Check again">↻</button></div>
 			<div class="row">Use first <select data-f="tpPref"><option value="infinite" ${r.tpPref === 'infinite' ? 'selected' : ''}>an Infinite Flywing</option><option value="wing" ${r.tpPref === 'wing' ? 'selected' : ''}>Fly Wings</option><option value="skill" ${r.tpPref === 'skill' ? 'selected' : ''}>the Teleport skill (10 SP)</option></select>

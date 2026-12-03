@@ -26,15 +26,15 @@ Each release is built by this repository's workflow from the commit it names, af
   - It walks, sits and stands you.
   - It teleports you to a random spot on the same map using what you chose first (an Infinite Flywing, Fly Wings or the Teleport skill, 10 SP), and never on no-teleport maps.
   - While you are dead it does nothing that moves or acts (a teleport would revive you with 1 HP).
-  - It casts a listed Support skill on you (Enchant Poison, Blessing, Increase AGI, Kyrie Eleison and others) when it has run out, and Heal when your HP is low. Never attack skills.
+  - It casts a listed Support skill on you (Enchant Poison, Blessing, Increase AGI, Kyrie Eleison and others) when it has run out, Heal and Aid Potion when your HP is low, and Cure or Detoxify only when something needs curing. Never attack skills.
   - It sets your own `@alootid` list for the Loot tab, with your own command rights (`useatcmd`): if your account may not use `@alootid`, nothing happens.
-  - Everything else it does only reads (monsters, drops, items on the floor, warp cells, your bag). The checks in `tests/check-package.cjs` hold it to this.
+  - Everything else it does only reads (monsters, drops, items on the floor, warp cells, your bag, your weight, which item buffs are on you). The checks in `tests/check-package.cjs` hold it to this.
 - **Death:** the hunt presses the game's own death-window buttons: Resurrection with a Token of Siegfried, otherwise Return to save point.
 - **Loot:** items still on the floor are picked up with the game's own pick-up button.
 
 ## Limits
 
-See the [mod's README](mod/README.md#limits-in-v15).
+See the [mod's README](mod/README.md#limits-in-v16).
 
 ## Support
 

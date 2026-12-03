@@ -33,7 +33,7 @@ function fakeGame() {
 		g.requests.push(op);
 		if (op === 'hello') return `OK|1.0.0|renewal|${g.pos[0]}|${g.pos[1]}`;
 		if (op === 'skills') return 'OK|' + [...g.learned].map(([id, lv]) => `${id}:${lv};`).join('');
-		if (op === 'scan') return `OK|${g.map}|${g.pos[0]}|${g.pos[1]}|` + [...g.mobs.values()].map((m) => `${m.gid},${m.cls},${m.x},${m.y},${m.hp},${m.aggro ? 1 : 0};`).join('');
+		if (op === 'scan') return `OK|${g.map}|${g.pos[0]}|${g.pos[1]}|${g.weight || 0}|` + [...g.mobs.values()].map((m) => `${m.gid},${m.cls},${m.x},${m.y},${m.hp},${m.aggro ? 1 : 0};`).join('');
 		if (op === 'mapmobs') return `OK|${g.map}|1002,5,1,Poring;1113,3,3,Drops;`;
 		if (op === 'buffs') return 'OK|' + a[0].split(',').map((id) => `${id}:${g.buffLeft.get(Number(id)) ?? 0};`).join('');
 		if (op === 'walk' || op === 'roam') { g.walks.push([op, ...a.map(Number)]); if (g.roamMoves && op === 'roam') g.pos = [g.pos[0] + 3, g.pos[1]]; return `OK|${a[0]}|${a[1]}`; }
@@ -604,7 +604,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		const heal = skillKind(catalog[28]), bless = skillKind(catalog[34]), kyrie = skillKind(catalog[73]), sanct = skillKind(catalog[70]);
 		ok(heal.usable && heal.natural === 'self', 'Heal: usable, used on yourself in a fight');
 		ok(bless.usable && bless.natural === 'buff' && kyrie.usable && skillKind(catalog[29]).usable && skillKind(catalog[361]).usable, 'Blessing, Kyrie, Increase AGI, Assumptio: kept up as server-cast buffs');
-		ok(!sanct.usable, 'Sanctuary (ground, no damage) is not used as an attack');
+		ok(sanct.usable && sanct.natural === 'buff', 'Sanctuary (ground, no damage) is placed where you stand, not used as an attack');
 		ok(skillKind(catalog[19]).natural === 'attack' && skillKind(catalog[60]).natural === 'buff' && skillKind(catalog[157]).natural === 'buff', 'Fire Bolt on target, Two-Hand Quicken and Energy Coat as buffs');
 	}
 	{
@@ -667,9 +667,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(ui.FAMILIES.summoner.setup.length > 0 && ui.FAMILIES.novice.setup.length > 0 && ui.FAMILIES.taekwon.setup.length > 0, 'Taekwon, Summoner and Novice setups exist now');
 		ok(ui.FAMILIES.swordman.setup[0][0].startsWith('DK_'), 'renewal skills come first in a family setup');
 		const npc = fs.readFileSync(path.join(MOD, 'npc', `huntcraft-v${V}.txt`), 'utf8');
-		const selfPart = npc.slice(npc.indexOf('S_SelfSupport:'));
+		const selfPart = npc.slice(npc.indexOf('S_SelfSupport:'), npc.indexOf('S_Afflicted:'));
 		const inNpc = new Set([...selfPart.matchAll(/case (\d+):/g)].map((m) => Number(m[1])));
-		const selfOk = Object.entries(catalog).filter(([, c]) => c.selfOk).map(([id]) => Number(id)).filter((id) => id !== 28);
+		const selfOk = Object.entries(catalog).filter(([, c]) => c.selfOk || c.self).map(([id]) => Number(id));
 		ok(selfOk.length >= 20 && selfOk.every((id) => inNpc.has(id)) && [...inNpc].every((id) => selfOk.includes(id)), 'catalog selfOk == S_SelfSupport (' + selfOk.length + ')');
 		ok(skillKind(catalog[5035]).usable && skillKind(catalog[5035]).natural === 'buff', 'Arclouse Dash (Summoner) is a server-cast buff');
 	}
@@ -975,7 +975,8 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 				const tgt = g.mobs.get(g.focus);
 				const now = Date.now();
 				g.castLog.push({ id, at: now });
-				if (!tgt || now < g.castUntil || now < (g.readyAt[id] || 0) || g.sp < sk.sp) { g.refused++; return true; }
+				if (!tgt || now < g.castUntil || now < (g.readyAt[id] || 0) || now < (g.swingUntil || 0) || g.sp < sk.sp) { g.refused++; return true; }
+				g.auto = false; // an accepted skill stops the server's auto-attack
 				if (g.walking) { g.walking = false; if (g.queued) { g.melee++; g.queued = null; } } // the cast ends the walk
 				g.castUntil = now + sk.ct;
 				setTimeout(() => {
@@ -1000,6 +1001,26 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		prof.combat.skills = skills.map((id) => ({ id, use: 'attack', cond: 'always', val: 0, every: 0, on: true }));
 		return prof;
 	};
+	// (Discord: Knight, Skills + basic attacks, Bowling Bash "last try did not go off" again and again): the
+	// server's auto-attack swings every 700 ms and each swing blocks skills for 400 ms (rAthena canact_tick).
+	{
+		const BB = 62;
+		const { g, api } = mage({ skills: [BB], spec: { [BB]: { ct: 0, delay: 300, sp: 13, dmg: 30 } } });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100000 });
+		const an = api.actions.attackNearest;
+		api.actions.attackNearest = () => { const r = an(); if (r) g.auto = true; return r; };
+		const swing = setInterval(() => { if (g.auto && g.focus) { g.swingUntil = Date.now() + 400; g.melee++; } }, 700);
+		const e = createEngine(api, { catalog });
+		const prof = skillsOnlyProfile([BB], 'priority'); prof.combat.attackMode = 'hybrid'; prof.combat.basicAttack = true;
+		ok(await e.start(prof), 'Knight with Bowling Bash, Skills + basic attacks, starts');
+		await tick(7000);
+		clearInterval(swing);
+		const casts = g.casts.filter((x) => x === BB).length;
+		ok(casts >= 5, `Bowling Bash keeps landing between swings (${casts} casts, ${g.refused} refused presses, ${g.melee} swings in 7 s): ` + JSON.stringify(e.diagnostics().events.slice(-6)));
+		ok(g.melee >= 2, 'basic attacks still swing in between (' + g.melee + ')');
+		ok(g.focus === 1 && !g.friendly.has(1), 'the monster is kept, not skipped');
+		e.stop('Stopped'); e.dispose();
+	}
 	// The old behaviour, for contrast: what the simulation counts when targeting is done by attacking.
 	{
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 300, delay: 900, sp: 20, dmg: 40 } } });
@@ -1272,6 +1293,198 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		global.document = doc0;
 	}
 	ok(normalizeProfile({}).combat.spam === 'target', 'spam default: while attacking a monster');
+
+	// ---- (Discord notes, 2026-11-29 to 12-01)
+	const idOf = (a) => Number(Object.keys(catalog).find((k) => catalog[k].a === a));
+	const quiet = (p) => { p.recovery.idleTp = false; p.recovery.restOn = false; return p; };
+	// Which skills are used now (LexPotocki: "some skills aren't supported yet").
+	{
+		const k = (a) => skillKind(catalog[idOf(a)]);
+		ok(k('AM_DEMONSTRATION').usable && /monster/.test(k('AM_DEMONSTRATION').note), 'Bomb is placed on the monster');
+		ok(k('AM_CANNIBALIZE').usable && k('AM_SPHEREMINE').usable && k('HT_ANKLESNARE').usable && k('WZ_QUAGMIRE').usable, 'Summon Flora, Marine Sphere, Ankle Snare, Quagmire usable');
+		ok(k('PR_SANCTUARY').usable && k('PR_SANCTUARY').natural === 'buff' && /where you stand/.test(k('PR_SANCTUARY').note), 'Sanctuary is placed where you stand');
+		ok(k('BS_MAXIMIZE').usable && k('BS_MAXIMIZE').natural === 'buff' && k('CR_AUTOGUARD').usable, 'Maximize Power and Auto Guard are kept switched on');
+		ok(!k('TF_HIDING').usable && !k('AL_WARP').usable && !k('MO_BODYRELOCATION').usable && !k('CR_DEVOTION').usable, 'Hiding, Warp Portal, Snap and Sacrifice stay out');
+		ok(k('AM_POTIONPITCHER').usable && k('AM_POTIONPITCHER').natural === 'self' && /hurt/.test(k('AM_POTIONPITCHER').note), 'Aid Potion heals you when hurt');
+		ok(k('AL_CURE').usable && /poisoned/.test(k('AL_CURE').note) && k('AM_CP_HELM').natural === 'buff', 'Cure when there is something to cure; Biochemical Helm kept up');
+		const left = Object.values(catalog).filter((c) => !skillKind(c).usable).length;
+		ok(left <= 75, `skills not used: ${left} of ${Object.keys(catalog).length} (v1.5.9: 178)`);
+	}
+	// Buffs: what is already on you is read first (Zaphonia: every restart recast Enchant Deadly Poison, using bottles).
+	{
+		const { g, api } = fakeGame();
+		g.buffLeft.set(138, 60000);
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.combat.skills = [{ id: 138, use: 'buff', cond: 'always', val: 0, every: 0, on: true }];
+		ok(await e.start(prof), 'buff hunt starts');
+		await tick(2500);
+		ok(!g.selfbuffs.includes(138), 'a buff already on you is not cast again when the hunt starts');
+		g.buffLeft.set(138, 0);
+		await tick(5000);
+		ok(g.selfbuffs.includes(138), 'and it is cast once it has run out');
+		e.stop('Stopped'); e.dispose();
+	}
+	// A toggle (Maximize Power) is switched on once and never pressed again while it is on.
+	{
+		const { g, api } = fakeGame();
+		g.learned.set(114, 5);
+		const watch = setInterval(() => { if (g.casts.includes(114)) g.buffLeft.set(114, 3600000); }, 20);
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.combat.skills = [{ id: 114, use: 'buff', cond: 'always', val: 0, every: 0, on: true }];
+		ok(await e.start(prof), 'toggle hunt starts');
+		await tick(8000);
+		clearInterval(watch);
+		const n = g.casts.filter((x) => x === 114).length;
+		ok(n === 1, 'Maximize Power switched on once, never again while on (' + n + ' presses)');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Vern: "waiting -- finishing the cast" until a click. The client kept showing a cast; skills go on anyway.
+	{
+		const { g, api } = fakeGame();
+		const snap0 = api.snapshot;
+		api.snapshot = () => { const o = snap0(); return { ...o, player: { ...o.player, action: 12 } }; };
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.combat.attackMode = 'skills';
+		prof.combat.skills = [{ id: 136, use: 'attack', cond: 'always', val: 0, every: 0, on: true }];
+		ok(await e.start(prof), 'stuck-cast hunt starts');
+		await tick(5000);
+		ok(g.casts.includes(136), 'a cast shown far too long does not block skills: ' + e.view().state + ' | ' + e.view().reason);
+		e.stop('Stopped'); e.dispose();
+	}
+	// Zaphonia: a Sage with Free Cast stood still while casting in Skills + basic attacks.
+	{
+		const res = [];
+		for (const fc of [0, 1]) {
+			const { g, api } = fakeGame();
+			g.learned = new Map([[19, 10]]);
+			if (fc) g.learned.set(278, 1);
+			g.mobs.set(1, { gid: 1, cls: 1002, x: 103, y: 100, hp: 100000 });
+			api.components.current = () => [{ name: 'SkillList', root: { querySelector(sel) { const m = /data-index="([0-9]+)"/.exec(sel); if (!m || !g.learned.has(Number(m[1]))) return null; return { dispatchEvent(ev) { if (ev.type === 'dblclick' && g.atCast === undefined) { g.casts.push(Number(m[1])); g.atCast = g.attacks; setTimeout(() => { g.sp -= 10; g.atEnd = g.attacks; }, 2600); } return true; } }; } } }];
+			const e = createEngine(api, { catalog });
+			const prof = quiet(defaultProfile());
+			prof.combat.skills = [{ id: 19, use: 'attack', cond: 'always', val: 0, every: 0, on: true }];
+			ok(await e.start(prof), 'free-cast hunt starts (' + fc + ')');
+			await tick(4000);
+			res[fc] = (g.atEnd ?? g.attacks) - (g.atCast ?? g.attacks);
+			e.stop('Stopped'); e.dispose();
+		}
+		ok(res[1] >= 1 && res[0] === 0, `with Free Cast basic attacks go on while casting (${res[1]} attacks), without it not (${res[0]})`);
+	}
+	// Zaphonia: at 90% weight you can't attack: the hunt stops and says why.
+	{
+		const { g, api } = fakeGame();
+		g.weight = 92;
+		const e = createEngine(api, { catalog });
+		await e.start(quiet(defaultProfile()));
+		await tick(1500);
+		ok(!e.view().running && /weight/.test(e.view().reason), 'at 90% weight the hunt stops: ' + e.view().reason);
+		e.dispose();
+	}
+	// Zaphonia: a warp in the middle of the map (Ice Dungeon). Walked through it: walk back and carry on.
+	{
+		const { g, api } = fakeGame();
+		const req = api.server.request;
+		api.server.request = async (cmd, text) => {
+			const [op, ...a] = text.split(' ');
+			if (op === 'portal') return g.map === 'prt_fild08' ? `OK|${g.pos[0]}|${g.pos[1]}|103,100;` : `OK|${g.pos[0]}|${g.pos[1]}|50,53;`;
+			if (op === 'walk' && g.map === 'ice_dun02' && a[0] === '50' && a[1] === '53') { g.backWalks = (g.backWalks || 0) + 1; setTimeout(() => { g.map = 'prt_fild08'; g.pos = [101, 100]; }, 1500); return 'OK|50|53'; }
+			return req(cmd, text);
+		};
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		ok(await e.start(prof), 'warp hunt starts');
+		await tick(1500);
+		g.map = 'ice_dun02'; g.pos = [50, 50];
+		await tick(1200);
+		ok(e.view().running && e.view().state === 'Walking back' && g.backWalks >= 1, 'through a warp by accident: walks back to it (' + e.view().state + ', ' + g.backWalks + ' walks)');
+		await tick(1500);
+		ok(e.view().running && g.map === 'prt_fild08' && e.diagnostics().events.some((x) => x.ev === 'back'), 'and the hunt carries on back on its map: ' + e.view().state);
+		e.stop('Stopped'); e.dispose();
+	}
+	// Changing maps far from any warp (a Butterfly Wing, an NPC) still stops, as before.
+	{
+		const { g, api } = fakeGame();
+		const e = createEngine(api, { catalog });
+		ok(await e.start(quiet(defaultProfile())), 'map-change hunt starts');
+		await tick(800);
+		g.map = 'prontera';
+		await tick(600);
+		ok(!e.view().running && /changed maps/.test(e.view().reason), 'a map change away from warps stops the hunt: ' + e.view().reason);
+		e.dispose();
+	}
+	// A monster across a warp is left alone (its way runs over the warp).
+	{
+		const { g, api } = fakeGame();
+		const req = api.server.request;
+		api.server.request = async (cmd, text) => (text.startsWith('portal') ? `OK|${g.pos[0]}|${g.pos[1]}|110,100;` : req(cmd, text));
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 120, y: 100, hp: 100 });
+		const e = createEngine(api, { catalog });
+		ok(await e.start(quiet(defaultProfile())), 'across-a-warp hunt starts');
+		await tick(2000);
+		ok(g.friendly.has(1), 'a monster whose way runs over a warp is left alone');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Zaphonia: an SP potion Huntcraft didn't know, Blue Herbs she'd rather keep, and a key for SP.
+	{
+		const { g, api } = fakeGame();
+		g.sp = 10;
+		g.bag = [{ k: 'u', id: 12345, idx: 4, amt: 9, name: 'Odd Potion' }, { k: 's', id: 510, idx: 6, amt: 30, name: 'Blue Herb' }];
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.recovery.spLow = 15; prof.recovery.spResume = 40;
+		prof.recovery.skipItems = [510]; prof.recovery.itemKinds = { 12345: 's' };
+		ok(await e.start(prof), 'SP-item hunt starts');
+		await tick(1500);
+		ok(g.hotbar.get(35) === 'item:6' && ![...g.hotbar.values()].includes('item:8'), 'the unknown potion you set to SP is drunk; the skipped Blue Herb never (' + [...g.hotbar].join(' ') + ')');
+		e.stop('Stopped'); e.dispose();
+		const n0 = normalizeProfile({ recovery: { skipItems: [510, 'x', 510], itemKinds: { 12345: 's', 7: 'q' }, spKey: 'f5', healSkill: false, itemBuffs: [12041] } }).recovery;
+		ok(n0.skipItems.join() === '510' && n0.itemKinds[12345] === 's' && !n0.itemKinds[7] && n0.spKey === 'F5' && n0.healSkill === false && n0.itemBuffs[0] === 12041, 'new recovery settings are kept and checked');
+	}
+	{
+		const { g, api } = fakeGame();
+		g.sp = 10; g.bag = [];
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.recovery.spLow = 15; prof.recovery.spResume = 40; prof.recovery.spKey = 'F5';
+		ok(await e.start(prof), 'SP-key hunt starts');
+		await tick(1500);
+		ok(g.pressed.includes(slotForKey('F5')), 'no SP item: your SP key is pressed (' + g.pressed.join(',') + ')');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Zaphonia: Heal 3 on a Monk / Super Novice is not worth using for healing: it can be switched off.
+	{
+		const { g, api } = fakeGame();
+		g.learned.set(28, 3); g.hp = 300;
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.recovery.healSkill = false;
+		ok(await e.start(prof), 'no-Heal hunt starts');
+		await tick(1500);
+		ok(!g.selfbuffs.includes(28), 'Heal switched off is not used for healing');
+		e.stop('Stopped'); e.dispose();
+	}
+	// Zaphonia: stat foods and Concentration/Awakening/Berserk Potions, kept up when ticked.
+	{
+		const { g, api } = fakeGame();
+		let left = 0;
+		const req = api.server.request;
+		api.server.request = async (cmd, text) => (text.startsWith('itembuffs') ? `OK|12041,7,3,${left},Str Dish;645,8,5,0,Concentration Potion;` : req(cmd, text));
+		const used = [];
+		const base = api.components.current;
+		api.components.current = () => [...base(), { name: 'Inventory', root: { querySelector: (sel) => { const m = /data-index="(\d+)"/.exec(sel); return m ? { dispatchEvent: (ev) => { if (ev.type === 'dblclick') { used.push(Number(m[1])); if (Number(m[1]) === 9) left = 1800000; } return true; } } : null; } } }];
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.recovery.itemBuffs = [12041];
+		ok(await e.start(prof), 'item-buff hunt starts');
+		await tick(9000);
+		ok(used.filter((x) => x === 9).length === 1 && !used.includes(10), 'the ticked Str Dish is eaten once, the unticked potion never (' + used.join(',') + ')');
+		ok(e.view().itemBuffs.some((x) => x.id === 645), 'the window can list the item buffs found');
+		e.stop('Stopped'); e.dispose();
+	}
 
 	console.log(`huntcraft engine: ${passed} checks passed`);
 	process.exit(0);

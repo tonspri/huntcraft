@@ -1,4 +1,4 @@
-# Huntcraft v1.5.8
+# Huntcraft v1.6.0
 
 An in-game **Auto Combat** window for Ragnarok Offline. Set up the hunt inside the game, press **Save & Start**,
 and your character hunts the way you configured it. No launcher pages, no JSON files, no GM rights.
@@ -53,13 +53,20 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
   Kagerou/Oboro, Shinkiro/Shiranui, Summoner, Spirit Handler, Super and Hyper Novice. Their newest skills come
   first; buffs are refreshed when the server says they ran out.
 - **Warp portals.** The server tells the hunt which cells around you a warp covers. Monsters within 6 cells of one
-  are left alone; if you get within 5 cells yourself, the hunt steps away, and teleports only if it can't get clear.
+  are left alone, and so are monsters whose way runs over one; if you get within 5 cells yourself, the hunt steps away,
+  and teleports only if it can't get clear. If you still step through a warp (one in the middle of a map, like the Ice
+  Dungeon's), the hunt walks back through it and carries on.
+- **Weight.** At 80% weight it stops picking up loot; at 90% the game blocks attacks and skills, so the hunt stops and
+  says why.
+- **Item buffs** (Recovery tab): tick the stat foods and Concentration/Awakening/Berserk or ATK/MATK potions in your
+  bag to keep up; each is used when its effect has run out. Click a healing item (or Heal) to skip it; a healing item
+  Huntcraft doesn't know is listed so you can say whether it is for HP or SP. An SP key works like the heal key.
 - **Death.** The hunt uses the game's own death window: with a Token of Siegfried in your bag you get up where you
   fell and the hunt teleports away and carries on; without one it returns you to your save point, sits you down and
   stops, saying why.
 - **Loot.** See the Loot tab above. Picking up never happens while something is hitting you.
 - **How to attack** (Combat tab): **Skills + basic attacks** (skills when ready, swings in between: fighters,
-  archers), **Skills only** (casters: it targets a monster only when a skill can be cast, casts, then presses the
+  archers; with Free Cast a Sage keeps swinging while casting), **Skills only** (casters: it targets a monster only when a skill can be cast, casts, then presses the
   next skill again and again on the same target until the game takes it (cooldown or not); never a basic attack and never walking up to hit;
   at low SP it sits down to recover) or **Basic attacks only** (attack skills unused; buffs and Heal still are). The
   Mage family's suggested setup uses Skills only. **Ground skills** (Storm Gust, Lord of Vermilion, Meteor Storm,
@@ -81,14 +88,17 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
 Profile tab → **Copy diagnostics** copies what Huntcraft saw on its last skill tries (which Skill window it used, whether
 the game asked for a target click, the touch-targeting switch). Paste it into your report.
 
-## Limits in v1.5
+## Limits in v1.6
 
 - The skill **level** is the one set in your Skill window.
 - A **Support the author** button sits at the top of the window (it copies the link: the game window can't open pages).
-- **Traps** and **toggles** (Hiding, Cloaking) are not used yet.
-- **Support skills** are aimed at the monster by the game, so only these are supported, cast on you by the server:
-  Enchant Poison, Blessing, Increase AGI, Kyrie Eleison, Aspersio, Assumptio (when they have run out) and Heal (when
-  your HP is below the value you set, never at full HP). The server checks your skill level, SP and items.
+- **Traps** and ground skills are placed on the monster you fight; Safety Wall, Pneuma, Sanctuary, Volcano and the
+  like where you stand. **Toggles** (Maximize Power, Auto Guard, stances) are switched on whenever they are off.
+  Skills that hide or move you (Hiding, Cloaking, Warp Portal, Snap) or need another player (Sacrifice) are not used.
+- **Support skills** are aimed at the monster by the game, so they are cast on you by the server: buffs when they
+  have run out (it asks the server what is on you first, so a restart doesn't recast them), Heal, Aid Potion and
+  the like when your HP is below the value you set, and Cure, Detoxify and the like only when there is something to
+  cure. The server checks your skill level, SP and items.
 - Renewal Support skills cast on you by the server: Expiatio, Piety, Striking, Spell Enchanting, Zangetsu, the
   Cardinal's Argutus Vita/Telum, Presens Acies, Religio, Benedictum, the Summoner's Arclouse Dash, Fresh Shrimp,
   Tuna Party, and the Soul Ascetic's talismans.
@@ -112,12 +122,12 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 huntcraft/
 ├── mod.json
 ├── client/index.js                 entry: window, badge, Escape menu button
-├── client/engine-v1.5.8.js        the hunt: targets, skills, movement, recovery
-├── client/ui-v1.5.8.js            the Auto Combat window and the status panel
-├── client/launcher-v1.5.8.js      the badge
-├── client/skills-v1.5.8.json      skill catalog (target type, cooldown, cast time, duration, SP)
-├── client/badge-*-v1.5.8.png
-├── npc/huntcraft-v1.5.8.txt       the @huntcraft server script (bound at level 0)
+├── client/engine-v1.6.0.js        the hunt: targets, skills, movement, recovery
+├── client/ui-v1.6.0.js            the Auto Combat window and the status panel
+├── client/launcher-v1.6.0.js      the badge
+├── client/skills-v1.6.0.json      skill catalog (target type, cooldown, cast time, duration, SP)
+├── client/badge-*-v1.6.0.png
+├── npc/huntcraft-v1.6.0.txt       the @huntcraft server script (bound at level 0)
 └── data/texture/ui/esc_hcr_*.bmp   Escape menu buttons
 ```
 
