@@ -1,4 +1,4 @@
-# Huntcraft v1.6.0
+# Huntcraft v1.7.0
 
 An in-game **Auto Combat** window for Ragnarok Offline. Set up the hunt inside the game, press **Save & Start**,
 and your character hunts the way you configured it. No launcher pages, no JSON files, no GM rights.
@@ -16,9 +16,10 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
 | Tab | What you set |
 |---|---|
 | Combat | Priority or Sequence rotation, basic attacks on/off, and your skills, with their icons: the character's skills are found by themselves (click one to add it, and a first setup is filled in for you); when each is used (on the target, on yourself in a fight, or "keep buff up"), a condition (target HP, your SP or HP, monsters around you) and a minimum time between uses. Your job is detected (shown next to "Your skills"), and **Suggest <job> setup** fills in a starter rotation for your job family from the skills you have. |
-| Hunting | **Roam the map** (keep walking toward the parts not visited lately, away from warps) or **hold position**. Tick the monsters to hunt on this map (the list comes from the server: what is alive there now); nothing ticked = all monsters. Defend against attackers. |
+| Hunting | **Roam the map** (keep walking toward the parts not visited lately, away from warps) or **hold position**. Tick the monsters to hunt on this map (the list comes from the server: what is alive there now); nothing ticked = all monsters. Ticks apply at once, also during a hunt; each map has its own list. **🚫 Never hunt** leaves a monster alone on every map, even when it attacks you (one click adds all plants and mushrooms). Defend against attackers. |
 | Recovery | Healing from one HP% until another with what you have (Heal when learned, else the healing item you carry most of; a key only as a fallback), SP items at low SP, sitting down to rest when HP is low (teleporting away first if monsters are close), low-SP behaviour (keep basic attacks or pause), low HP: teleport away and rest (or stop, if you choose), teleport when nothing is found for a while (the Teleport skill, an Infinite Flywing or Fly Wings, found by themselves), and when to give up on a target that can't be reached. |
 | Loot | Nothing, ticked items or everything. The list shows what the monsters on this map drop (with drop rates); tick what you want. Ticked items go on your @alootid list while the hunt runs (if your account may use it); anything you want that still lies where a monster died is walked to and picked up. |
+| Session | This hunt in numbers: time, kills, base and job EXP (total and per hour), levels, deaths and the items gained. **Stop the hunt when** a time is up, you reach a base level, or your bag has no healing items left; then stay, or return to your save point (Teleport Lv 2 or a Butterfly Wing). |
 | Profile | Settings are saved per character. Copy another character's settings, reset, change the start/stop key, window size and text size (Small to Largest), and put the badge back. |
 
 **Save** keeps the settings (and applies them to a running hunt). **Save & Start** saves and starts. **Stop** stops.
@@ -80,7 +81,7 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
 - **Stuck targets.** A monster you neither hit nor walk toward for a few seconds (1 to 30, you choose) is skipped for
   20 seconds. If that happens too often within a minute, the spot is probably bad (walls, cliffs): the hunt
   teleports somewhere else, or stops and says why if teleporting is off.
-- **Stuck watchdog.** No hit of yours and no step taken for a while (twice the give-up time, at least 6 s) while it
+- **Stuck watchdog.** No hit of yours and no step taken for a while (the give-up time plus 2 s, at least 5 s) while it
   says "Fighting": the hunt teleports away, or walks on if teleporting is off.
 
 ## Something not working?
@@ -88,7 +89,7 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
 Profile tab → **Copy diagnostics** copies what Huntcraft saw on its last skill tries (which Skill window it used, whether
 the game asked for a target click, the touch-targeting switch). Paste it into your report.
 
-## Limits in v1.6
+## Limits in v1.7
 
 - The skill **level** is the one set in your Skill window.
 - A **Support the author** button sits at the top of the window (it copies the link: the game window can't open pages).
@@ -122,12 +123,12 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 huntcraft/
 ├── mod.json
 ├── client/index.js                 entry: window, badge, Escape menu button
-├── client/engine-v1.6.0.js        the hunt: targets, skills, movement, recovery
-├── client/ui-v1.6.0.js            the Auto Combat window and the status panel
-├── client/launcher-v1.6.0.js      the badge
-├── client/skills-v1.6.0.json      skill catalog (target type, cooldown, cast time, duration, SP)
-├── client/badge-*-v1.6.0.png
-├── npc/huntcraft-v1.6.0.txt       the @huntcraft server script (bound at level 0)
+├── client/engine-v1.7.0.js        the hunt: targets, skills, movement, recovery
+├── client/ui-v1.7.0.js            the Auto Combat window and the status panel
+├── client/launcher-v1.7.0.js      the badge
+├── client/skills-v1.7.0.json      skill catalog (target type, cooldown, cast time, duration, SP)
+├── client/badge-*-v1.7.0.png
+├── npc/huntcraft-v1.7.0.txt       the @huntcraft server script (bound at level 0)
 └── data/texture/ui/esc_hcr_*.bmp   Escape menu buttons
 ```
 

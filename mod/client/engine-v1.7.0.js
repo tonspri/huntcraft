@@ -1,4 +1,4 @@
-// Huntcraft v1.6.0: the hunt engine.
+// Huntcraft v1.7.0: the hunt engine.
 //
 // How a hunt works, all through the app's ordinary client API and the mod's own @huntcraft server script:
 //  - Targets. Once a second the server lists the monsters around the player (gid, kind, cell, HP%, whether it is
@@ -14,15 +14,15 @@
 //    Support buffs aimed at yourself (Enchant Poison) are asked of the server, which casts them only when the
 //    buff has run out.
 //  - Recovery. Healing key, low-SP behaviour, a critical-HP stop, optional teleport.
-//  - Portals (v1.6.0). The server lists the cells warps cover around you; monsters close to one are left alone, and
+//  - Portals (v1.7.0). The server lists the cells warps cover around you; monsters close to one are left alone, and
 //    if you get close yourself the hunt steps away (teleporting only when it can't get clear).
-//  - Death (v1.6.0). The game's own death window: a Token of Siegfried if you carry one, otherwise the save point,
+//  - Death (v1.7.0). The game's own death window: a Token of Siegfried if you carry one, otherwise the save point,
 //    where the hunt sits you down and stops, saying why.
-//  - Loot (v1.6.0). Ticked items go on your own @alootid list (with your own command rights); anything you want that
+//  - Loot (v1.7.0). Ticked items go on your own @alootid list (with your own command rights); anything you want that
 //    still lies where a monster died is walked to and picked up with the game's own pick-up button.
 // Everything is undone on Stop: friendly marks, the touch-targeting switch, the auto-target switch.
 
-export const VERSION = '1.6.0';
+export const VERSION = '1.7.0';
 export const PROFILE_PREFIX = 'profile-v1:';
 
 export const HOTBAR_ROWS = [
@@ -74,7 +74,7 @@ export function defaultProfile() {
 	return {
 		v: 1,
 		combat: { mode: 'priority', attackMode: 'hybrid', basicAttack: true, spam: 'target', skills: [] },
-		hunt: { mode: 'roam', holdReach: 2, defend: true, portalSafe: true, mobs: {} },
+		hunt: { mode: 'roam', holdReach: 2, defend: true, portalSafe: true, mobs: {}, never: [] }, // never: [{ id, name }], on every map
 		recovery: {
 			healKey: '', healHp: 50, healUntil: 80, healCd: 0.3, healItems: true, spItems: true,
 			spKey: '', healSkill: true, skipItems: [], itemKinds: {}, itemBuffs: [],
@@ -86,6 +86,7 @@ export function defaultProfile() {
 			deathToken: true,
 		},
 		loot: { mode: 'off', items: {} }, // mode: off | ticked | all; items: map -> item ids
+		stop: { timeOn: false, minutes: 120, levelOn: false, level: 99, noHeal: false, then: 'stay' }, // then: stay | save
 		keys: { toggle: 'Quote' },
 		savedAt: 0,
 	};
@@ -93,18 +94,19 @@ export function defaultProfile() {
 
 const clampNum = (v, lo, hi, def) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : def);
 
+export const NEVER_MAX = 30;
 // Accept anything the window or an older save gives and return a complete, valid profile.
 export function normalizeProfile(raw) {
 	const d = defaultProfile();
 	const p = raw && typeof raw === 'object' ? raw : {};
-	const c = p.combat || {}, h = p.hunt || {}, r = p.recovery || {}, k = p.keys || {}, l = p.loot || {};
+	const c = p.combat || {}, h = p.hunt || {}, r = p.recovery || {}, k = p.keys || {}, l = p.loot || {}, st = p.stop || {};
 	const skills = Array.isArray(c.skills) ? c.skills : [];
 	const out = {
 		v: 1,
 		combat: {
 			mode: c.mode === 'sequence' ? 'sequence' : 'priority',
 			// hybrid: skills + basic attacks; skills: skills only (never a basic attack); basic: basic attacks only.
-			// Profiles from before v1.6.0 only had basicAttack (off meant skills only).
+			// Profiles from before v1.7.0 only had basicAttack (off meant skills only).
 			spam: c.spam === 'always' ? 'always' : 'target',
 			attackMode: c.basicAttack === false && (c.attackMode === 'hybrid' || !c.attackMode) ? 'skills' : ['hybrid', 'skills', 'basic'].includes(c.attackMode) ? c.attackMode : 'hybrid',
 			basicAttack: true,
@@ -123,6 +125,8 @@ export function normalizeProfile(raw) {
 			defend: h.defend !== false,
 			portalSafe: h.portalSafe !== false,
 			mobs: {},
+			// At most NEVER_MAX: the list travels in one chat line to the server's "nearest".
+			never: [...new Map((Array.isArray(h.never) ? h.never : []).filter((n) => Number.isInteger(n?.id) && n.id > 0).map((n) => [n.id, { id: n.id, name: String(n.name || `#${n.id}`).slice(0, 40) }])).values()].slice(0, NEVER_MAX),
 		},
 		recovery: {
 			healKey: validKey(r.healKey),
@@ -152,6 +156,11 @@ export function normalizeProfile(raw) {
 			restUntil: clampNum(r.restUntil, 10, 100, d.recovery.restUntil),
 			restTeleport: r.restTeleport !== false,
 			deathToken: r.deathToken !== false,
+		},
+		stop: {
+			timeOn: st.timeOn === true, minutes: Math.round(clampNum(st.minutes, 1, 1440, d.stop.minutes)),
+			levelOn: st.levelOn === true, level: Math.round(clampNum(st.level, 2, 999, d.stop.level)),
+			noHeal: st.noHeal === true, then: st.then === 'save' ? 'save' : 'stay',
 		},
 		loot: { mode: ['ticked', 'all'].includes(l.mode) ? l.mode : 'off', items: {} },
 		keys: { toggle: /^[A-Za-z0-9]{1,20}$/.test(String(k.toggle ?? '')) ? String(k.toggle) : d.keys.toggle },
@@ -323,8 +332,9 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	let lastFailAt = 0;
 	let lowSp = false;
 	let lastHealAt = 0;
-	// v1.6.0: healing and SP items found in the bag ({ id, idx, amt, name }), Heal when learned.
+	// v1.7.0: healing and SP items found in the bag ({ id, idx, amt, name }), Heal when learned.
 	let potions = { hp: [], sp: [] };
+	let bagReadAt = 0; // when the bag was last read
 	let potionsAt = 0, spDrinking = false, lastSpItemAt = 0, lastHealSkillAt = 0;
 	let startedAt = 0, castSince = 0, weightPct = 0, strayed = null, lastAnchorPos = null;
 	let itemBuffsFound = [], itemBuffsAt = 0, itemBuffsReplyAt = 0, itemBuffsBusy = false;
@@ -359,7 +369,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	let touchWeEnabled = false;
 	let autoWeEnabled = false;
 	let aimSeenAt = 0;
-	// v1.6.0: portals, death, loot
+	// v1.7.0: portals, death, loot
 	const warpCells = new Map(); // map -> Set("x,y") of cells a warp (or touch NPC) covers, as the server reported
 	let portalAt = 0, portalBusy = false;
 	let warpEscape = { since: 0, tries: 0 };
@@ -407,7 +417,56 @@ export function createEngine(api, { catalog, log = () => {} }) {
 				return { id: s.id, notLearned: !!rt.notLearned, lastOk: rt.lastOk || 0, fails: rt.fails || 0, gear: g, lastFail: rt.lastFail || '', buff };
 			}),
 			learned,
+			session: session && { ...session, secs: Math.floor(((session.endedAt || now()) - session.startedAt) / 1000), items: [...session.items].map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n) },
 		};
+	}
+
+	// ---- this hunt in numbers ----------------------------------------------------------------------------------
+	let session = null; // { startedAt, endedAt, kills, base, job, baseLv0, baseLv, jobLv0, jobLv, deaths, items: Map(id -> n) }
+	let lastStats = null, statsAt = 0;
+	async function refreshStats() {
+		const s = session;
+		let r = null;
+		for (let i = 0; i < 4 && !r; i++) { // busy (the read of a hunt that just ended) or no answer: once more
+			if (i) await new Promise((go) => setTimeout(go, 500));
+			if (s !== session) return;
+			r = await ask('stats', '', 4000);
+		}
+		if (!s || s !== session || !r || !r.startsWith('OK|')) return;
+		const [, baseLv, jobLv, baseExp, jobExp, nextBase, nextJob, kills, bagText = ''] = r.split('|');
+		const cur = { baseLv: Number(baseLv), jobLv: Number(jobLv), baseExp: Number(baseExp), jobExp: Number(jobExp), nextBase: Number(nextBase), nextJob: Number(nextJob), kills: Number(kills), bag: new Map() };
+		for (const rec of bagText.split(';')) { const [id, n] = rec.split(',').map(Number); if (id > 0) cur.bag.set(id, (cur.bag.get(id) || 0) + n); }
+		const was = lastStats;
+		lastStats = cur;
+		if (!was) { s.baseLv0 = cur.baseLv; s.jobLv0 = cur.jobLv; } else {
+			// EXP only ever adds up: what a death takes away is not subtracted. Over a level: the rest of the old one + the new.
+			// shortcut: two or more levels between two reads (5 s) miss the EXP of the levels in between.
+			const gain = (l0, l1, e0, e1, next) => (l1 > l0 ? Math.max(0, next - e0) + e1 : Math.max(0, e1 - e0));
+			s.base += gain(was.baseLv, cur.baseLv, was.baseExp, cur.baseExp, was.nextBase);
+			s.job += gain(was.jobLv, cur.jobLv, was.jobExp, cur.jobExp, was.nextJob);
+			s.kills += Math.max(0, cur.kills - was.kills);
+			for (const [id, n] of cur.bag) { const more = n - (was.bag.get(id) || 0); if (more > 0) s.items.set(id, (s.items.get(id) || 0) + more); }
+		}
+		s.baseLv = cur.baseLv; s.jobLv = cur.jobLv;
+		emit();
+	}
+	// The limits you set (Session tab). Returns why to stop, or ''.
+	function limitReached(t) {
+		const l = profile.stop;
+		if (l.timeOn && t - session.startedAt >= l.minutes * 60000) return `${l.minutes} minute${l.minutes === 1 ? '' : 's'} are up`;
+		if (l.levelOn && session.baseLv >= l.level) return `you are base level ${session.baseLv}`;
+		if (l.noHeal && bagReadAt > session.startedAt && !potions.hp.length) return 'no healing items left in your bag';
+		return '';
+	}
+	async function finishAtLimit(why) {
+		const home = profile.stop.then === 'save';
+		stop(`Stopped: ${why}${home ? ', returning to your save point' : ''}`);
+		if (!home) return;
+		const r = await ask('savepoint', '', 4000);
+		if (running) return;
+		const no = r ? r.split('|')[1] : 'no answer';
+		setState('Stopped', r && r.startsWith('OK|') ? `${why}, and you are back at your save point`
+			: `${why}. Not returned to your save point: ${no === 'nothing' ? 'no Butterfly Wing, and no Teleport Lv 2 with 10 SP' : no === 'noreturn' ? 'this map does not allow it' : no}`);
 	}
 
 	// ---- monster filter --------------------------------------------------------------------------------------
@@ -415,8 +474,15 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		const ids = profile.hunt.mobs[map];
 		return Array.isArray(ids) && ids.length ? new Set(ids) : null;
 	}
+	const isNever = (cls) => profile.hunt.never.some((n) => n.id === cls);
+	// What the server's "nearest" should look for: the ticked kinds, or all except the never-hunt ones.
+	function wantArg() {
+		const sel = anchor && selectedFor(anchor.map);
+		if (sel) return [...sel].filter((c) => !isNever(c)).join(',') || '0';
+		return profile.hunt.never.length ? `!${profile.hunt.never.map((n) => n.id).join(',')}` : 'all';
+	}
 	function eligible(m) {
-		if (!m || m.hp <= 0) return false;
+		if (!m || m.hp <= 0 || isNever(m.cls)) return false; // never means never: not even when it attacks you
 		if ((blocked.get(m.gid) || 0) > now()) return false;
 		if (m.nearWarp && profile.hunt.portalSafe) return false;
 		const attacking = m.aggro || (attackers.get(m.gid) || 0) > now() - 8000;
@@ -458,7 +524,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			if (!running) return;
 			if (!r || !r.startsWith('OK|')) { if (!r) setState(state, 'Server not answering (is the mod enabled and the server restarted?)'); return; }
 			const parts = r.split('|');
-			weightPct = Number(parts[4]) || 0; // v1.6.0: the server adds your weight (% of the limit)
+			weightPct = Number(parts[4]) || 0; // v1.7.0: the server adds your weight (% of the limit)
 			const body = parts.slice(5).join('|');
 			const sx = Number(parts[2]), sy = Number(parts[3]);
 			const t = now();
@@ -657,13 +723,13 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		const dur = at(c?.du, lv);
 		const every = s.every > 0 ? s.every * 1000 : dur > 0 ? Math.max(3000, dur - 3000) : 30000;
 		const byTimer = now() - (rt.lastOk || 0) >= every;
-		if (!buffReplyAt && now() - startedAt < 5000) return false; // v1.6.0: read what is already on you first
+		if (!buffReplyAt && now() - startedAt < 5000) return false; // v1.7.0: read what is already on you first
 		if (c?.tg) return buffLeft.get(s.id) === 0 && now() - buffReplyAt < 6000 && buffReplyAt > (rt.lastPress || 0);
 		if (buffLeft.has(s.id) && buffLeft.get(s.id) >= 0 && now() - buffReplyAt < 10000) {
 			const left = buffLeft.get(s.id) - (now() - buffReplyAt);
 			// The server's timer, unless it claims the buff outlived its own duration (then a different status is
 			// tracked than this skill gives: go by the duration).
-			if (left >= 2500 && dur > 0 && rt.lastOk && now() - rt.lastOk > 3 * dur + 5000) return true; // v1.6.0: 3x (Research New Poison lengthens EDP)
+			if (left >= 2500 && dur > 0 && rt.lastOk && now() - rt.lastOk > 3 * dur + 5000) return true; // v1.7.0: 3x (Research New Poison lengthens EDP)
 			return left < 2500;
 		}
 		return byTimer;
@@ -704,7 +770,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			return true;
 		}
 		if (!castable(i)) return false;
-		if (s.use !== 'buff' && !spamAnywhere && !liveTarget(snap)) return false; // v1.6.0: attack skills only at a live monster
+		if (s.use !== 'buff' && !spamAnywhere && !liveTarget(snap)) return false; // v1.7.0: attack skills only at a live monster
 		if ((c?.t === 'A' || ((c?.t === 'G' || c?.t === 'T') && c.place !== 'feet' && !spamAnywhere)) && skillsOnly() && !snap.target) return false; // targeting happens in engageAndCast, never by attacking
 		if (c?.t === 'A') {
 			ensureTouchTargeting();
@@ -728,7 +794,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		const rt = runtime.get(pending.idx) || {};
 		runtime.set(pending.idx, rt);
 		const s = profile.combat.skills[pending.idx];
-		if (profile.combat.basicAttack && (ok || !s || s.use === 'buff' || skillsOnly())) lastAttackCall = 0; // swing again right away (v1.6.0: not after a refused attack skill)
+		if (profile.combat.basicAttack && (ok || !s || s.use === 'buff' || skillsOnly())) lastAttackCall = 0; // swing again right away (v1.7.0: not after a refused attack skill)
 		// Skills only: no basic attack in between (it is only used when no skill can be used at all).
 		if (ok) {
 			if (s && s.use === 'buff') buffAskedAt = 0; // read its new timer from the server now
@@ -759,7 +825,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 					rt.lastFail = 'refused 6 times in a row (cooldown, range, SP?): trying again in 2 s';
 				} else { rt.fails = Math.max(0, rt.fails - 1); rt.lastFail = 'waiting for the game to take it'; }
 			} else if (!basicOnly() && s && s.use !== 'buff' && !pending.server) {
-				// v1.6.0 Skills + basic attacks: a swing blocks skills for a moment, so press again right away.
+				// v1.7.0 Skills + basic attacks: a swing blocks skills for a moment, so press again right away.
 				rt.backoff = 0;
 				rt.fails = 0;
 				rt.refusals = (rt.refusals || 0) + 1;
@@ -909,6 +975,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			if (kind === 's' || kind === 'b') out.sp.push({ ...e });
 		}
 		potions = out;
+		bagReadAt = now();
 		emit();
 		return potions;
 	}
@@ -1067,7 +1134,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		}
 		return { d, at };
 	}
-	// v1.6.0: the way to a monster runs over a warp (one in the middle of a map, Ice Dungeon): leave it alone.
+	// v1.7.0: the way to a monster runs over a warp (one in the middle of a map, Ice Dungeon): leave it alone.
 	function crossesWarp(x0, y0, x1, y1) {
 		const set = anchor && warpCells.get(anchor.map);
 		if (!set || !set.size || !Number.isFinite(x0)) return false;
@@ -1145,6 +1212,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	function onDead(t) {
 		if (!death) {
 			death = { at: t, step: 'wait' };
+			session.deaths++;
 			pending = null; walk.until = 0; resting = false; healing = false; spDrinking = false; engaged = { gid: 0, since: 0, startPos: null };
 			refreshTpInfo();
 			note('death', { pos: lastPos, tokens: tpInfo?.tokens });
@@ -1174,8 +1242,8 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	}
 
 	// ---- loot ----------------------------------------------------------------------------------------------------
-	async function loadDrops(classes) {
-		const need = [...new Set(classes.map(Number))].filter((c) => c > 0 && !dropsByMob.has(c)).slice(0, 20);
+	async function loadDrops(classes, again) {
+		const need = [...new Set(classes.map(Number))].filter((c) => c > 0 && (again || !dropsByMob.has(c))).slice(0, 20);
 		if (!need.length) return true;
 		const r = await ask('drops', need.join(','), 8000);
 		if (!r || !r.startsWith('OK|')) return false;
@@ -1284,7 +1352,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		if (g) return { why: 'gear', text: g };
 		if (!condOk(s, snap, target)) return { why: 'condition' };
 		if (!spEnough(s, snap)) return { why: 'sp', need: at(c?.sp, levelOf(s.id) || c?.m || 1) };
-		// v1.6.0 (author): pressed again and again, cooldown or not; the game takes it the moment it can (no countdown).
+		// v1.7.0 (author): pressed again and again, cooldown or not; the game takes it the moment it can (no countdown).
 		const nextAt = Math.max((rt.lastOk || 0) + (s.every || 0) * 1000, (rt.lastPress || 0) + SPAM_GAP, rt.backoff || 0);
 		const t = now();
 		return t >= nextAt ? 0 : { why: 'cooldown', ms: nextAt - t };
@@ -1463,7 +1531,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 				stop(`Stopped: you died (${why}) and are back at your save point, sitting down`);
 				return;
 			}
-			// v1.6.0: stepped through a warp while hunting (the last spot was next to one): walk back through it.
+			// v1.7.0: stepped through a warp while hunting (the last spot was next to one): walk back through it.
 			const byWarp = strayed || (lastAnchorPos && warpDist(lastAnchorPos[0], lastAnchorPos[1]).d <= 4);
 			if (!byWarp) { stop('Stopped: you changed maps (a warp portal?)'); return; }
 			if (!strayed || strayed.map !== map) { strayed = { map, since: t, at: 0, tries: 0, busy: false }; note('strayed', { to: map, from: anchor.map }); }
@@ -1500,6 +1568,10 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			else setState('Searching', 'revived with a Token of Siegfried');
 			return;
 		}
+
+		if (t - statsAt > 5000) { statsAt = t; refreshStats(); }
+		const limit = limitReached(t);
+		if (limit) { finishAtLimit(limit); return; }
 
 		// A jump of more than a few cells between two ticks is a teleport (yours or ours): follow it.
 		if (lastPos && dist(pos[0], pos[1], lastPos[0], lastPos[1]) > 6) onTeleported(pos, map);
@@ -1539,7 +1611,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		// Low SP: an SP item from the bag, from spLow until spResume.
 		if (!spDrinking && spPct <= r.spLow && r.spItems && potions.sp.length) spDrinking = true;
 		else if (spDrinking === true && (spPct >= r.spResume || !potions.sp.length || !r.spItems)) spDrinking = false;
-		if (!spDrinking && spPct <= r.spLow && r.spKey && !(r.spItems && potions.sp.length)) spDrinking = 'key'; // v1.6.0: your key, when no SP item is found
+		if (!spDrinking && spPct <= r.spLow && r.spKey && !(r.spItems && potions.sp.length)) spDrinking = 'key'; // v1.7.0: your key, when no SP item is found
 		else if (spDrinking === 'key' && (spPct >= r.spResume || !r.spKey)) spDrinking = false;
 		if (spDrinking && t - lastSpItemAt >= r.healCd * 1000) { lastSpItemAt = t; if (spDrinking === 'key' || !(r.spItems && useBagItem(potions.sp, 'sp'))) pressKey(r.spKey); }
 		if (t - potionsAt > 5000) { potionsAt = t; refreshPotions(); }
@@ -1564,7 +1636,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			pending = null; // the target died or left: nothing to wait for, and not the skill's fault
 		}
 		if (checkPending(snap)) {
-			// v1.6.0: with Free Cast (Sage) basic attacks go on while casting, in Skills + basic attacks.
+			// v1.7.0: with Free Cast (Sage) basic attacks go on while casting, in Skills + basic attacks.
 			if (!skillsOnly() && !basicOnly() && levelOf(278) > 0 && pending && !pending.server && snap.target && t - lastAttackCall > 1200) { lastAttackCall = t; api.actions.attackNearest(); }
 			return; // a skill is being cast: let it finish
 		}
@@ -1608,7 +1680,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			}
 		}
 
-		if (profile.loot.mode !== 'off' && pickupOk && weightPct < 80) { // v1.6.0: no picking up at 80% weight
+		if (profile.loot.mode !== 'off' && pickupOk && weightPct < 80) { // v1.7.0: no picking up at 80% weight
 			for (const spot of deathSpots) if (!spot.checked && t >= spot.at) { spot.checked = true; checkSpot(spot); }
 			while (deathSpots.length && ((deathSpots[0].checked && deathSpots[0].done) || t - deathSpots[0].at > 10000)) deathSpots.shift();
 			if (lootQueue.length && t - lastHitOnMe > 2000 && lootStep(pos, t)) return;
@@ -1628,7 +1700,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		if (focus && !fm && Number(focus.class) >= 1000) {
 			// Not in the last scan (just spawned). Leave it alone if it is not on the list.
 			const sel = anchor && selectedFor(anchor.map);
-			if (sel && !sel.has(Number(focus.class))) mark(focus.id, true);
+			if ((sel && !sel.has(Number(focus.class))) || isNever(Number(focus.class))) mark(focus.id, true);
 		}
 		const targetOk = fm ? eligible(fm) : false;
 		const anyEligible = [...mobs.values()].some(eligible);
@@ -1638,7 +1710,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			// A server walk ends when we arrive or stop moving; then the next step can start right away.
 			if (walk.until && t - walk.started > 600 && t - lastMoveAt > 600) walk.until = 0;
 			// Watchdog: no hit of ours and no step taken for a while, yet "fighting" -- we are stuck. Get out.
-			const stuckAll = Math.max(6, r.stuckSec * 2) * 1000;
+			const stuckAll = Math.max(5, r.stuckSec + 2) * 1000; // v1.7.0: was 2 x stuckSec
 			if (t - lastProgressAny > stuckAll) { unstick(Math.round(stuckAll / 1000)); return; }
 			if (skillsOnly()) { fightSkillsOnly(snap, fm, targetOk, pos, t); return; }
 			if (!targetOk) {
@@ -1684,7 +1756,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 				skip(fm.gid, `no hit or step for ${r.stuckSec}s`);
 				return;
 			}
-			// v1.6.0: Skills + basic attacks: keep the auto-attack going while a skill is pressed again and again.
+			// v1.7.0: Skills + basic attacks: keep the auto-attack going while a skill is pressed again and again.
 			if (!skillsOnly() && t - lastAttackCall > 1200) { lastAttackCall = t; api.actions.attackNearest(); }
 			// Skills first.
 			if (!lowSp && !basicOnly()) {
@@ -1711,7 +1783,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		}
 		if (!idleSince) idleSince = t;
 		// A monster that spawned since the last scan: with every monster allowed, let the game's attack find it.
-		if (profile.hunt.mode === 'roam' && !selectedFor(map) && !skillsOnly() && t - lastAttackCall > 250) {
+		if (profile.hunt.mode === 'roam' && !selectedFor(map) && !profile.hunt.never.length && !skillsOnly() && t - lastAttackCall > 250) {
 			lastAttackCall = t;
 			if (api.actions.attackNearest()) { setState('Approaching', 'a monster just appeared'); idleSince = 0; return; }
 		}
@@ -1762,8 +1834,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	let goal = null;
 	const ageAt = (x, y) => { const seen = visited.get(bucket(x, y)); return seen ? now() - seen : 10 * 60 * 1000; };
 	async function pickGoal(pos) {
-		const sel = anchor && selectedFor(anchor.map);
-		const r = await ask('nearest', `${sel ? [...sel].join(',') : 'all'} ${SIGHT + 1}`, 2500);
+		const r = await ask('nearest', `${wantArg()} ${SIGHT + 1}`, 2500);
 		const cands = [];
 		const fwd = (dx, dy) => (lastHeading ? (dx * lastHeading[0] + dy * lastHeading[1]) : 0);
 		if (r && r.startsWith('OK|')) {
@@ -1820,8 +1891,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 					: mapCount === 0 ? 'none of your monsters are alive on this map right now: roaming until they respawn' : 'roaming toward a part of the map not seen lately');
 				return;
 			}
-			const sel = anchor && selectedFor(anchor.map);
-			const r = await ask('nearest', `${sel ? [...sel].join(',') : 'all'} ${SIGHT + 1}`, 2500);
+			const r = await ask('nearest', `${wantArg()} ${SIGHT + 1}`, 2500);
 			if (!running) return;
 			let target = null;
 			if (r && r.startsWith('OK|')) {
@@ -1942,7 +2012,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 					attackers.set(e.source, now());
 					lastHitOnMe = now();
 					// Hit by something: with Defend on, fight back right away.
-					if (profile.hunt.defend) { mark(e.source, false); blocked.delete(e.source); queueMicrotask(tick); }
+					if (profile.hunt.defend && !isNever(mobs.get(e.source)?.cls)) { mark(e.source, false); blocked.delete(e.source); queueMicrotask(tick); }
 				}
 			}, { replay: false });
 		} catch { return () => {}; }
@@ -1962,6 +2032,8 @@ export function createEngine(api, { catalog, log = () => {} }) {
 			return false;
 		}
 		running = true;
+		session = { startedAt: now(), endedAt: 0, kills: 0, base: 0, job: 0, baseLv0: 0, baseLv: 0, jobLv0: 0, jobLv: 0, deaths: 0, items: new Map() };
+		lastStats = null; statsAt = now(); refreshStats();
 		startedAt = now(); castSince = 0; weightPct = 0; strayed = null; lastAnchorPos = null; itemBuffsAt = 0; itemBuffsReplyAt = 0; itemBuffUsedAt.clear();
 		anchor = { map: mapKey(snap.map), x: snap.player.position[0], y: snap.player.position[1] };
 		mobs.clear(); blocked.clear(); attackers.clear(); runtime.clear(); approachTries.clear();
@@ -1983,7 +2055,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		await scan();
 		if (!running) return false;
 		clearInterval(timer);
-		timer = setInterval(tick, 100); // v1.6.0: 100 ms (looting and skill presses react faster)
+		timer = setInterval(tick, 100); // v1.7.0: 100 ms (looting and skill presses react faster)
 		setState('Searching', '');
 		tick();
 		return true;
@@ -1991,6 +2063,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 	function stop(why = 'Stopped') {
 		const was = running;
 		running = false;
+		if (was) { session.endedAt = now(); refreshStats(); } // the last kills and loot count too
 		clearInterval(timer);
 		timer = 0;
 		pending = null;
@@ -2014,6 +2087,7 @@ export function createEngine(api, { catalog, log = () => {} }) {
 		start, stop,
 		isRunning: () => running,
 		setProfile(p) { profile = normalizeProfile(p); if (running) { assignSkills(); applyMarks(); applyAutoloot(); } },
+		setMobs(m, never) { const h = normalizeProfile({ hunt: { mobs: m, never } }).hunt; profile.hunt.mobs = h.mobs; profile.hunt.never = h.never; if (running) applyMarks(); },
 		loadDrops, dropsFor: (cls) => dropsByMob.get(Number(cls)) || null, itemName: (id) => itemNames.get(Number(id)) || '',
 		subscribe(fn) { listeners.add(fn); fn(view()); return () => listeners.delete(fn); },
 		view,

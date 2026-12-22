@@ -1,6 +1,8 @@
-// Huntcraft v1.6.0: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.6.0.js';
+// Huntcraft v1.7.0: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, NEVER_MAX, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.7.0.js';
 
+// Never fight back, give almost nothing, and take 1 damage a hit: the usual "leave them alone" list.
+const PLANTS = [[1078, 'Red Plant'], [1079, 'Blue Plant'], [1080, 'Green Plant'], [1081, 'Yellow Plant'], [1082, 'White Plant'], [1083, 'Shining Plant'], [1084, 'Black Mushroom'], [1085, 'Red Mushroom']];
 const SUPPORT_URL = 'https://buymeacoffee.com/miisteryap';
 // Size choices, like Item Collection: the window in pixels and the text as a factor. Kept per browser.
 export const SIZES = {
@@ -57,7 +59,7 @@ const FAMILIES = {
 		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
 	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
 };
-// v1.6.0: renewal jobs.
+// v1.7.0: renewal jobs.
 const RENEWAL = {
 	swordman: [
 		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
@@ -212,6 +214,13 @@ td.name .k.srv { background: linear-gradient(#ffe7a8, var(--gold)); color: #5a3d
 .mobs label { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; transition: box-shadow .14s ease; }
 .mobs label:hover { box-shadow: 0 3px 8px rgba(79, 110, 200, .25); }
 .mobs label:has(input:checked) { border-color: var(--blue); background: #e8effd; }
+.mobs label.never { background: #f4f4f8; color: #a5a7c2; cursor: default; }
+.mobs label.never .nme { text-decoration: line-through; }
+.mobs label .mini { margin-left: auto; flex: none; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tile { padding: 7px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.tile b { display: block; font-size: 16px; color: var(--blue-deep); white-space: nowrap; }
+.tile small { display: block; font-size: 10px; color: var(--soft); }
 .mobs .lv { color: var(--soft); width: 38px; flex: none; }
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .card { padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; transition: box-shadow .14s ease, transform .14s ease; }
@@ -263,7 +272,7 @@ const HUD_CSS = `
 	background: linear-gradient(160deg, rgba(201, 214, 248, .96), rgba(245, 223, 233, .96)); box-shadow: 0 4px 14px rgba(36, 44, 96, .35); }
 .grip { width: 24px; height: 24px; background: no-repeat center/100% 100%; image-rendering: pixelated; cursor: grab; flex: none; }
 .txt { flex: 1; min-width: 0; line-height: 1.2; }
-.txt b { display: block; font-size: 11px; color: #3559bd; }
+.txt b { display: block; white-space: nowrap; font-size: 11px; color: #3559bd; }
 .txt span { display: block; font-size: 10px; color: #7d7fa3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 button { font: 700 11px "Segoe UI", Tahoma, sans-serif; border: 1px solid rgba(255, 255, 255, .6); border-radius: 11px; color: #fff; padding: 3px 10px; cursor: pointer; flex: none;
 	background: linear-gradient(#6d97ee, #3559bd); box-shadow: 0 2px 6px rgba(53, 89, 189, .4); transition: transform .12s ease; }
@@ -308,6 +317,31 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		}
 	}
 
+	// v1.7.0: monster ticks count at once, for the running hunt and the next Start; other edits still wait for Save.
+	// With nothing saved yet there is no hunt to change: Save & Start saves them with the rest (false).
+	function applyMobs() {
+		try {
+			const p = api.preferences.get(profileKey(charId), null);
+			if (!p) return false;
+			p.hunt = { ...p.hunt, mobs: draft.hunt.mobs, never: draft.hunt.never };
+			api.preferences.set(profileKey(charId), p);
+		} catch (err) { flash('Could not save: ' + (err?.message || err)); return false; }
+		engine.setMobs(draft.hunt.mobs, draft.hunt.never);
+		return true;
+	}
+
+	function mobsChanged() { if (applyMobs()) { renderTab(); renderFoot(engine.view()); } else changed(); }
+	// Never hunt these, on any map: they are unticked here too.
+	function setNever(list) {
+		const h = draft.hunt;
+		const add = list.filter((n) => !h.never.some((x) => x.id === n.id));
+		if (h.never.length + add.length > NEVER_MAX) { flash(`At most ${NEVER_MAX} monsters in the never-hunt list`); return; }
+		h.never = [...h.never, ...add];
+		const map = currentMap(), left = (h.mobs[map] || []).filter((id) => !h.never.some((n) => n.id === id));
+		if (left.length) h.mobs[map] = left; else delete h.mobs[map];
+		mobsChanged();
+	}
+
 	// ---------------------------------------------------------------- window
 	// A new id (v1.0 remembered a narrower size), sized for the rail layout.
 	const win = api.ui.window({ id: 'huntcraft-v12', title: 'Huntcraft — Auto Combat', width: 640, height: 560, resizable: false });
@@ -330,6 +364,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				<button class="nav" data-tab="hunt">🗺 Hunting</button>
 				<button class="nav" data-tab="recovery">❤ Recovery</button>
 				<button class="nav" data-tab="loot">💰 Loot</button>
+				<button class="nav" data-tab="session">📊 Session</button>
 				<button class="nav" data-tab="profile">★ Profile</button>
 				<hr>
 				<div class="info">Save &amp; Start begins the hunt where you stand. Stop gives everything back to you.</div>
@@ -339,6 +374,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				<div class="pane" data-pane="hunt"></div>
 				<div class="pane" data-pane="recovery"></div>
 				<div class="pane" data-pane="loot"></div>
+				<div class="pane" data-pane="session"></div>
 				<div class="pane" data-pane="profile"></div>
 			</div>
 		</div>
@@ -443,13 +479,16 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			case 'reloadSkills': refreshLearned(true); break;
 			case 'suggest': suggestJob(); break;
 			case 'reloadMobs': refreshMobs(); break;
-			case 'loadDrops': refreshDrops(); break;
+			case 'loadDrops': refreshDrops(true); break;
 			case 'lootNone': delete draft.loot.items[currentMap()]; changed(); break;
-			case 'allMobs': delete draft.hunt.mobs[currentMap()]; changed(); break;
+			case 'allMobs': delete draft.hunt.mobs[currentMap()]; mobsChanged(); break;
+			case 'never': setNever([{ id: Number(el.dataset.id), name: el.dataset.name }]); break;
+			case 'plants': setNever(PLANTS.map(([id, name]) => ({ id, name }))); break;
+			case 'unnever': draft.hunt.never = draft.hunt.never.filter((n) => n.id !== Number(el.dataset.id)); mobsChanged(); break;
 			case 'copyFrom': {
 				const from = $('[data-f="copyFrom"]')?.value;
 				if (!from) return;
-				try { const p = api.preferences.get(profileKey(from), null); if (p) { const keepMobs = draft.hunt.mobs; draft = normalizeProfile(p); draft.hunt.mobs = { ...draft.hunt.mobs, ...keepMobs }; changed(); flash('Copied — press Save to keep it'); } } catch {}
+				try { const p = api.preferences.get(profileKey(from), null); if (p) { const keepMobs = draft.hunt.mobs, keepNever = draft.hunt.never; draft = normalizeProfile(p); draft.hunt.mobs = { ...draft.hunt.mobs, ...keepMobs }; draft = normalizeProfile({ ...draft, hunt: { ...draft.hunt, never: [...keepNever, ...draft.hunt.never] } }); changed(); flash('Copied — press Save to keep it'); } } catch {}
 				break;
 			}
 			case 'reset': if (confirmReset(el)) { draft = defaultProfile(); changed(); flash('Defaults restored — press Save to keep them'); } break;
@@ -513,6 +552,12 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			case 'holdReach': h.holdReach = num(); break;
 			case 'defend': h.defend = el.checked; break;
 			case 'portalSafe': h.portalSafe = el.checked; break;
+			case 'stopTime': draft.stop.timeOn = el.checked; break;
+			case 'stopMinutes': draft.stop.minutes = num(); break;
+			case 'stopLevelOn': draft.stop.levelOn = el.checked; break;
+			case 'stopLevel': draft.stop.level = num(); break;
+			case 'stopNoHeal': draft.stop.noHeal = el.checked; break;
+			case 'stopThen': draft.stop.then = el.value; break;
 			case 'deathToken': r.deathToken = el.checked; break;
 			case 'lootMode': draft.loot.mode = el.value; break;
 			case 'lootItem': {
@@ -528,7 +573,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				const set = new Set(h.mobs[map] || []);
 				if (el.checked) set.add(Number(el.value)); else set.delete(Number(el.value));
 				if (set.size) h.mobs[map] = [...set]; else delete h.mobs[map];
-				break;
+				mobsChanged();
+				return;
 			}
 			case 'healKey': r.healKey = el.value.trim().toUpperCase(); break;
 			case 'healItems': r.healItems = el.checked; break;
@@ -563,7 +609,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	}
 
 	// ---------------------------------------------------------------- data from the server
-	// v1.6.0: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
+	// v1.7.0: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
 	// game refuses at once used to redraw the tab, which asked again at once: an endless loop that froze the game.)
 	let learnedBusy = null, learnedFailedAt = 0;
 	function refreshLearned(force) {
@@ -658,6 +704,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		else if (tab === 'hunt') renderHunt();
 		else if (tab === 'recovery') renderRecovery();
 		else if (tab === 'loot') renderLoot();
+		else if (tab === 'session') renderSession(v);
 		else renderProfile(v);
 	}
 
@@ -777,7 +824,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		const picked = new Set(h.mobs[map] || []);
 		const q = (body.querySelector('[data-f="search"]')?.value || '').toLowerCase();
 		const list = mapList && mapList.map === map ? mapList.list : null;
-		const mobRows = list ? list.filter((m) => !q || m.name.toLowerCase().includes(q)).map((m) => `<label><input type="checkbox" data-f="mob" value="${m.cls}" ${picked.has(m.cls) ? 'checked' : ''}><span class="lv">Lv ${m.level}</span><span>${esc(m.name)} <span class="muted">×${m.count}</span></span></label>`).join('') : '';
+		const never = new Set(h.never.map((n) => n.id));
+		const mobRows = list ? list.filter((m) => !q || m.name.toLowerCase().includes(q)).map((m) => never.has(m.cls) ? `<label class="never"><input type="checkbox" disabled><span class="lv">Lv ${m.level}</span><span class="nme">${esc(m.name)}</span><button class="mini" data-act="unnever" data-id="${m.cls}" title="Hunt it again">↩</button></label>` : `<label><input type="checkbox" data-f="mob" value="${m.cls}" ${picked.has(m.cls) ? 'checked' : ''}><span class="lv">Lv ${m.level}</span><span>${esc(m.name)} <span class="muted">×${m.count}</span></span><button class="mini x" data-act="never" data-id="${m.cls}" data-name="${esc(m.name)}" title="Never hunt it, on any map">🚫</button></label>`).join('') : '';
 		const extra = [...picked].filter((id) => !list || !list.some((m) => m.cls === id));
 		pane('hunt').innerHTML = `
 			<h4>How to hunt</h4>
@@ -793,9 +841,13 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			<div class="row"><button class="b primary" data-act="reloadMobs">${list ? '↻ Refresh list' : 'Load monsters on this map'}</button>
 				<button class="b" data-act="allMobs" ${picked.size ? '' : 'disabled'}>All monsters</button>
 				<input type="text" data-f="search" placeholder="Search…" style="width:110px" value="${esc(q)}"></div>
-			<div class="row">${picked.size ? `<b>${picked.size} ticked</b> <span class="muted">— only these are hunted here (remembered for this map)</span>` : '<b>All monsters</b> <span class="muted">— tick some to hunt only those on this map</span>'}</div>
+			<div class="row">${picked.size ? `<b>${picked.size} ticked</b> <span class="muted">— only these are hunted here (applied at once, remembered for this map)</span>` : '<b>All monsters</b> <span class="muted">— tick some to hunt only those on this map (other maps keep their own list)</span>'}</div>
 			${list ? `<div class="mobs">${mobRows || '<div class="muted">No monsters match.</div>'}</div>` : '<div class="muted">The list comes from the server: every kind of monster alive on this map right now.</div>'}
-			${extra.length ? `<div class="muted">Also ticked (none alive right now): ${extra.map((id) => `#${id}`).join(', ')}</div>` : ''}`;
+			${extra.length ? `<div class="muted">Also ticked (none alive right now): ${extra.map((id) => `#${id}`).join(', ')}</div>` : ''}
+			<h4>Never hunt, on every map</h4>
+			<div class="row chips">${h.never.map((n) => `<button class="chip" data-act="unnever" data-id="${n.id}" title="Click to hunt it again">🚫 ${esc(n.name)} ✕</button>`).join('')}
+				${PLANTS.every(([id]) => never.has(id)) ? '' : '<button class="chip ask" data-act="plants">🌿 Add plants &amp; mushrooms</button>'}</div>
+			<div class="muted">Press 🚫 next to a monster above to add it. These are left alone even when they attack you. Area skills can still hit them.</div>`;
 		const s = body.querySelector('[data-f="search"]');
 		if (s && q) { s.focus(); s.setSelectionRange(q.length, q.length); }
 		if (!list && !refreshMobs.started) { refreshMobs.started = true; refreshMobs().finally(() => { refreshMobs.started = false; }); }
@@ -803,11 +855,11 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 
 	// ---------------------------------------------------------------- loot
 	let dropMap = '';
-	async function refreshDrops() {
+	async function refreshDrops(again) {
 		const map = currentMap();
-		if (!mapList || mapList.map !== map) await refreshMobs();
+		if (again || !mapList || mapList.map !== map) await refreshMobs();
 		if (!mapList || mapList.map !== map) return;
-		const ok = await engine.loadDrops(mapList.list.map((m) => m.cls));
+		const ok = await engine.loadDrops(mapList.list.map((m) => m.cls), again);
 		if (!ok) flash('No answer from the server script');
 		else dropMap = map;
 		renderTab();
@@ -825,6 +877,32 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		}
 		return [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
 	}
+	const time = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}` : String(Math.floor(s / 60))) + `:${String(s % 60).padStart(2, '0')}`;
+	const short = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e4 ? `${(n / 1e3).toFixed(1)}K` : Math.round(n).toLocaleString('en-US'));
+	function sessionHtml(v) {
+		const s = v.session;
+		if (!s) return '<div class="muted">Start a hunt: its time, kills, EXP and loot are counted here.</div>';
+		const rate = (n) => (s.secs < 60 ? 'per hour: soon' : `${short(n * 3600 / s.secs)} per hour`);
+		const tile = (big, name, sub) => `<div class="tile"><small>${name}</small><b>${big}</b><small>${sub}</small></div>`;
+		const lv = (a, b) => (b > a ? `Lv ${a} → ${b}` : `Lv ${b || '…'}`);
+		const items = s.items.slice(0, 24);
+		return `<div class="tiles">${tile(time(s.secs), 'Time', v.running ? 'hunting' : 'finished')}${tile(short(s.kills), 'Kills', rate(s.kills))}${tile(short(s.base), 'Base EXP', rate(s.base))}${tile(short(s.job), 'Job EXP', rate(s.job))}</div>
+			<div class="row muted">Base ${lv(s.baseLv0, s.baseLv)} · Job ${lv(s.jobLv0, s.jobLv)} · Deaths: ${s.deaths}</div>
+			<div class="row chips">${items.map((x) => `<span class="chip">${esc(api.items?.get?.(x.id)?.name || engine.itemName(x.id) || `Item ${x.id}`)} ×${x.n}</span>`).join('') || '<span class="muted">No items gained yet.</span>'}${s.items.length > 24 ? `<span class="muted">and ${s.items.length - 24} more kinds</span>` : ''}</div>`;
+	}
+	function renderSession(v) {
+		const s = draft.stop;
+		pane('session').innerHTML = `
+			<h4>${v.session && !v.running ? 'Last hunt' : 'This hunt'}</h4>
+			<div class="sess">${sessionHtml(v)}</div>
+			<h4>Stop the hunt when</h4>
+			<div class="row"><label><input type="checkbox" data-f="stopTime" ${s.timeOn ? 'checked' : ''}> it has run for</label> <input type="number" min="1" max="1440" data-f="stopMinutes" value="${s.minutes}"> minutes</div>
+			<div class="row"><label><input type="checkbox" data-f="stopLevelOn" ${s.levelOn ? 'checked' : ''}> you reach base level</label> <input type="number" min="2" max="999" data-f="stopLevel" value="${s.level}"></div>
+			<div class="row"><label><input type="checkbox" data-f="stopNoHeal" ${s.noHeal ? 'checked' : ''}> your bag has no healing items left</label></div>
+			<div class="row">Then <select data-f="stopThen"><option value="stay" ${s.then !== 'save' ? 'selected' : ''}>stay where you are</option><option value="save" ${s.then === 'save' ? 'selected' : ''}>return to your save point</option></select></div>
+			<div class="muted">All off: the hunt goes on until you stop it. Returning uses Teleport Lv 2 (10 SP) or one Butterfly Wing from your bag.</div>`;
+	}
+
 	function renderLoot() {
 		const l = draft.loot;
 		const map = currentMap();
@@ -866,7 +944,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		const chip = (yes, text) => `<span class="chip ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✕'} ${esc(text)}</span>`;
 		const pots = v.potions || { hp: [], sp: [], all: [] };
 		const all = pots.all || [];
-		// v1.6.0: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
+		// v1.7.0: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
 		const kindOf = (p) => (p.k === 'u' ? r.itemKinds[p.id] || '' : p.k);
 		const itemChip = (p) => {
 			const off = r.skipItems.includes(p.id);
@@ -936,7 +1014,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			<div class="muted">It is then left alone for 20 s and the hunt picks another one. Under 3 s can give up on monsters you are still walking to.</div>
 			<div class="row">If it has to give up <input type="number" min="2" max="50" data-f="maxFails" value="${r.maxFails}"> times within a minute, ${r.idleTp ? '<b>teleport</b>' : '<b>stop</b>'}</div>
 			<div class="muted">Giving up that often means this spot is bad (walls, cliffs, monsters out of reach), so it leaves${r.idleTp ? ' for a random spot on the map' : ' (turn on teleporting above to keep hunting instead)'}.</div>
-			<div class="muted">And if you are "fighting" but neither hit anything nor take a step for ${Math.max(6, r.stuckSec * 2)} s, the hunt counts you as stuck and ${r.idleTp ? 'teleports' : 'walks on'}.</div>`;
+			<div class="muted">And if you are "fighting" but neither hit anything nor take a step for ${Math.max(5, r.stuckSec + 2)} s, the hunt counts you as stuck and ${r.idleTp ? 'teleports' : 'walks on'}.</div>`;
 	}
 
 	function renderProfile(v) {
@@ -1008,6 +1086,8 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	hud.querySelector('.gear').addEventListener('click', () => open());
 	function renderHud(v) {
 		hud.querySelector('.txt span').textContent = `${v.state}${v.reason ? ` — ${v.reason}` : ''}`;
+		const s = v.session;
+		hud.querySelector('.txt b').textContent = v.running && s ? `Huntcraft · ${time(s.secs)} · ${short(s.kills)} kill${s.kills === 1 ? '' : 's'}` : 'Huntcraft';
 		const go = hud.querySelector('.go');
 		go.textContent = v.running ? 'Stop' : 'Start';
 		go.classList.toggle('stop', v.running);
@@ -1053,9 +1133,11 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		if (engine.isRunning()) engine.stop('Stopped'); else startSaved();
 	}, { capture: true, signal: keyAbort.signal });
 
-	engine.subscribe((v) => { renderHud(v); renderFoot(v); if (win.isOpen() && tab === 'combat') paintStatus(v); });
+	const paintSession = (v) => { const el = pane('session').querySelector('.sess'); if (el) el.innerHTML = sessionHtml(v); };
+	let wasRunning = false;
+	engine.subscribe((v) => { renderHud(v); renderFoot(v); if (win.isOpen() && tab === 'session') { if (v.running !== wasRunning) renderTab(); else paintSession(v); } wasRunning = v.running; if (win.isOpen() && tab === 'combat') paintStatus(v); });
 	// Buff timers count down: refresh the status lines once a second while the Combat tab is showing.
-	const statusTimer = setInterval(() => { if (win.isOpen() && tab === 'combat' && engine.isRunning()) paintStatus(engine.view()); }, 1000);
+	const statusTimer = setInterval(() => { if (engine.isRunning()) { renderHud(engine.view()); if (win.isOpen() && tab === 'session') paintSession(engine.view()); } if (win.isOpen() && tab === 'combat' && engine.isRunning()) paintStatus(engine.view()); }, 1000);
 
 	function open() {
 		syncCharacter();

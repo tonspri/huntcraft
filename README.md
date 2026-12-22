@@ -4,7 +4,7 @@ A mod for [Ragnarok Offline](https://github.com/Flux159/ragnarokoffline.app): an
 
 ## Pictures
 
-> These show **v1.7.0**, which is still being tested. The [latest release](https://github.com/tonspri/huntcraft/releases/latest) doesn't have the Session tab or the never-hunt list yet. They were made with a demo character, so the numbers are examples.
+> Made with a demo character, so the numbers are examples.
 
 ![A short tour: suggest a setup, leave plants alone, start the hunt, stop at a level](docs/huntcraft-demo.gif)
 
@@ -61,16 +61,17 @@ Each release is built by this repository's workflow from the commit it names, af
 - **The server script:** `@huntcraft` is a level-0 command, so it does only what a player could do by hand.
   - It walks, sits and stands you.
   - It teleports you to a random spot on the same map using what you chose first (an Infinite Flywing, Fly Wings or the Teleport skill, 10 SP), and never on no-teleport maps.
+  - If you ask for it when a hunt stops, it returns you to your save point with the Teleport skill (level 2, 10 SP) or one Butterfly Wing.
   - While you are dead it does nothing that moves or acts (a teleport would revive you with 1 HP).
   - It casts a listed Support skill on you (Enchant Poison, Blessing, Increase AGI, Kyrie Eleison and others) when it has run out, Heal and Aid Potion when your HP is low, and Cure or Detoxify only when something needs curing. Never attack skills.
   - It sets your own `@alootid` list for the Loot tab, with your own command rights (`useatcmd`): if your account may not use `@alootid`, nothing happens.
-  - Everything else it does only reads (monsters, drops, items on the floor, warp cells, your bag, your weight, which item buffs are on you). The checks in `tests/check-package.cjs` hold it to this.
+  - Everything else it does only reads (monsters, drops, items on the floor, warp cells, your bag, your weight, which item buffs are on you, your levels and EXP, how many monsters you killed). The checks in `tests/check-package.cjs` hold it to this.
 - **Death:** the hunt presses the game's own death-window buttons: Resurrection with a Token of Siegfried, otherwise Return to save point.
 - **Loot:** items still on the floor are picked up with the game's own pick-up button.
 
 ## Limits
 
-See the [mod's README](mod/README.md#limits-in-v16).
+See the [mod's README](mod/README.md#limits-in-v17).
 
 ## Support
 

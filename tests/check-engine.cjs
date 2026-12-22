@@ -4,6 +4,10 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const assert = require('assert');
+// Every case has its own fake game: SHARD=1/8 runs every 8th one, so parts can run side by side (nothing set: all).
+const [part, parts] = (process.env.SHARD || '1/1').split('/').map(Number);
+let caseNo = 0;
+const mine = () => caseNo++ % parts === part - 1;
 
 const MOD = path.resolve(process.argv[2] || 'mod');
 const V = JSON.parse(fs.readFileSync(path.join(MOD, 'mod.json'), 'utf8')).version;
@@ -66,6 +70,8 @@ function fakeGame() {
 		if (op === 'tpinfo') return `OK|0|${g.sp}|0|${g.wings}|0`;
 		if (op === 'teleport') { if (!g.wings) return 'NO|nothing'; g.wings--; g.teleports++; g.pos = [g.pos[0] + 60, g.pos[1] + 40]; return 'OK|wing'; }
 		if (op === 'halt') return 'OK';
+		if (op === 'stats' && g.stats) { g.asked = (g.asked || 0) + 1; const x = g.stats; return `OK|${x.lv}|${x.jl}|${x.be}|${x.je}|${x.nb}|${x.nj}|${x.k}|` + [...x.bag].map(([id, n]) => `${id},${n};`).join(''); }
+		if (op === 'savepoint') { g.saves = (g.saves || 0) + 1; return g.saveReply || 'OK|wing'; }
 		if (op === 'potions') return 'OK|' + (g.bag || []).map((b) => `${b.k},${b.id},${b.idx},${b.amt},${b.name};`).join('');
 		if (op === 'sit') { g.sitting = true; return 'OK|1'; }
 		if (op === 'stand') { g.sitting = false; return 'OK|0'; }
@@ -122,7 +128,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	ok(skillKind(catalog[51]).usable === false && skillKind(catalog[138]).usable === true && skillKind(catalog[139]).natural === 'buff' && skillKind(catalog[2036]).natural === 'self', 'skill kinds: toggle, self support, long self buff, self attack');
 
 	// --- a hunt: only ticked monsters, inside the radius
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 103, y: 100, hp: 100 }); // Poring, ticked
 		g.mobs.set(2, { gid: 2, cls: 1113, x: 101, y: 100, hp: 100 }); // Drops, not ticked, closer
@@ -153,7 +159,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- roam: keep walking the map; hold: step back to the spot
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
@@ -164,7 +170,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped');
 		e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
@@ -180,7 +186,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- a manual teleport mid-hunt: the hunt follows and fights where you land (the v1.0 bug)
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 103, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -199,7 +205,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- a monster that spawns after the last scan is attacked (all monsters allowed)
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
@@ -214,7 +220,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- nothing found for a while: the server teleports with what you have (Fly Wing here)
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
@@ -228,7 +234,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- unreachable target is skipped; too many skips stop the hunt
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.reachable = (m) => m.gid !== 7;
 		g.mobs.set(7, { gid: 7, cls: 1002, x: 104, y: 100, hp: 100 });
@@ -245,7 +251,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- low SP pauses combat; critical HP stops
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 102, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -270,7 +276,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- Enchant Poison: cast by the server when it has run out, not while active
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
@@ -284,7 +290,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- map change stops
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		await e.start(defaultProfile());
@@ -298,7 +304,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	// --- gear: Double Strafe needs a Bow and Arrows; with a dagger it is skipped and attacks go on
 	ok(normalizeProfile({ recovery: { stuckSec: 1 } }).recovery.stuckSec === 1, 'give up after 1 s is allowed');
 	ok(/Bow/.test(gearProblem(catalog[46], { w: 1, at: 0, ac: 0 })) && /Arrows/.test(gearProblem(catalog[46], { w: 11, at: 0, ac: 0 })) && gearProblem(catalog[46], { w: 11, at: 1, ac: 300 }) === '', 'Double Strafe: needs a Bow, then Arrows; fine with both');
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.learned.set(46, 9);
 		g.gear = { w: 1, at: 0, ac: 0 }; // a dagger, no arrows
@@ -327,7 +333,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- a skill that does not go off: attacks are asked for again right away (it stops the auto-attack in game)
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 102, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -346,7 +352,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- stuck watchdog: "fighting" but no hit and no step -> teleport away
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		g.mobs.set(2, { gid: 2, cls: 1002, x: 99, y: 100, hp: 100 });
@@ -356,8 +362,9 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(await e.start(prof), 'stuck hunt starts');
 		await tick(3800);
 		ok(g.friendly.has(1) || g.friendly.has(2), 'after 3 s with no hit, the first monster is given up on (standing next to it is not progress)');
-		await tick(3200);
-		ok(g.teleports === 1, 'no hit and no step for 6 s: stuck, teleported away');
+		ok(g.teleports === 0, 'not stuck yet at 3.8 s: the monster is skipped first');
+		await tick(1800);
+		ok(g.teleports === 1, 'no hit and no step for 5 s (stuck time + 2): stuck, teleported away');
 		ok(e.isRunning(), 'and the hunt goes on');
 		e.stop('Stopped');
 		e.dispose();
@@ -365,7 +372,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 
 	// --- targeted skill + touch-targeting off: the game shows an aim cursor; Huntcraft switches touch-targeting on and
 	//     casts again. And when the first Skill window does nothing, the other one is used next time.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.learned.set(46, 9);
 		g.gear = { w: 11, at: 1, ac: 500 };
@@ -399,7 +406,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- rest: low HP and nothing around -> sit; recovered -> stand; hit while sitting -> stand and fight
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
@@ -421,7 +428,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped');
 		e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 102, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -438,7 +445,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- a killed monster is dropped at the next scan and the next one is attacked right away
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		g.mobs.set(2, { gid: 2, cls: 1002, x: 104, y: 100, hp: 100 });
@@ -458,7 +465,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- knocked back from the first target while another one hits us up close: fight the close one
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -475,7 +482,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- heal keeps pressing until the target HP; low HP teleports away and the hunt goes on
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
@@ -492,7 +499,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(g.pressed.filter((x) => x === 18).length === n, 'stops pressing once HP reaches 80%');
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -504,7 +511,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- too many monsters out of reach and nothing to teleport with: walk elsewhere, never stop
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.wings = 0;
 		g.reachable = () => false;
@@ -520,7 +527,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- roam walks that don't move us: stand up, turn around, then step out with the client's own movement
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const stood = [];
 		const origReq = api.server.request;
@@ -536,7 +543,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(e.isRunning(), 'and never stopped');
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.roamMoves = true; // roaming works here
 		const e = createEngine(api, { catalog });
@@ -548,7 +555,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- the area is cleared; the server says where the monsters are on the whole map; walk there and fight
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.far = [{ gid: 41, cls: 1002, x: 160, y: 100, hp: 100 }, { gid: 42, cls: 1002, x: 162, y: 101, hp: 100 }, { gid: 43, cls: 1063, x: 100, y: 40, hp: 100 }];
 		const e = createEngine(api, { catalog });
@@ -562,7 +569,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(!g.walks.some((w) => w[0] === 'roam'), 'no aimless roaming while monsters are alive on the map');
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.far = [{ gid: 43, cls: 1063, x: 100, y: 40, hp: 100 }];
 		const e = createEngine(api, { catalog });
@@ -574,7 +581,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- Keep buff up recasts every time the buff runs out, even at low SP, and after a teleport
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.learned.set(139, 1); // Poison React Lv 1: 25 SP, no cooldown
 		g.sp = 26; // 13%: under the 15% low-SP line, as a small Swordsman SP pool often is
@@ -600,14 +607,14 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- job support
-	{
+	if (mine()) {
 		const heal = skillKind(catalog[28]), bless = skillKind(catalog[34]), kyrie = skillKind(catalog[73]), sanct = skillKind(catalog[70]);
 		ok(heal.usable && heal.natural === 'self', 'Heal: usable, used on yourself in a fight');
 		ok(bless.usable && bless.natural === 'buff' && kyrie.usable && skillKind(catalog[29]).usable && skillKind(catalog[361]).usable, 'Blessing, Kyrie, Increase AGI, Assumptio: kept up as server-cast buffs');
 		ok(sanct.usable && sanct.natural === 'buff', 'Sanctuary (ground, no damage) is placed where you stand, not used as an attack');
 		ok(skillKind(catalog[19]).natural === 'attack' && skillKind(catalog[60]).natural === 'buff' && skillKind(catalog[157]).natural === 'buff', 'Fire Bolt on target, Two-Hand Quicken and Energy Coat as buffs');
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const orig = api.server.request;
 		api.server.request = async (cmd, text) => (text === 'job' ? 'OK|acolyte|8|Priest' : orig(cmd, text));
@@ -617,7 +624,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(j && j.family === 'acolyte' && j.cls === 8 && j.name === 'Priest', 'the job is read with the skills: ' + JSON.stringify(j));
 		e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.learned.set(28, 10);
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 102, y: 100, hp: 100 });
@@ -641,7 +648,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		clearInterval(hits);
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		// A Mage: bolts are targeted skills cast from the Skill window, Energy Coat kept up.
 		const { g, api } = fakeGame();
 		g.learned = new Map([[19, 10], [157, 1]]);
@@ -658,7 +665,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- setups name real skills; the server-cast list matches the server script
-	{
+	if (mine()) {
 		const ui = await import(pathToFileURL(path.join(TMP, `ui-v${V}.js`)).href);
 		const names = new Set(Object.values(catalog).map((c) => c.a));
 		const unknown = [];
@@ -674,7 +681,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(skillKind(catalog[5035]).usable && skillKind(catalog[5035]).natural === 'buff', 'Arclouse Dash (Summoner) is a server-cast buff');
 	}
 	// --- portal safety
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 100 }); // right next to the warp
 		const orig = api.server.request;
@@ -694,7 +701,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(g.teleports >= 1, 'could not get clear in 5 s (the walk did not move us): teleported (' + g.teleports + ')');
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 102, y: 100, hp: 100 });
 		const orig = api.server.request;
@@ -712,7 +719,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		if (sel === '.resurection' && g.tokens > 0) { g.tokens--; g.hp = g.maxHp; }
 		if (sel === '.savepoint') setTimeout(() => { g.map = 'prontera'; g.hp = g.maxHp; g.pos = [150, 150]; }, 300);
 	} } : null) } });
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.tokens = 1;
 		const clicks = [];
@@ -732,7 +739,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(e.isRunning() && g.teleports >= 1, 'revived: teleported away and still hunting (' + e.view().state + ')');
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.tokens = 0;
 		const clicks = [];
@@ -751,7 +758,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.dispose();
 	}
 	// --- loot
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 103, y: 100, hp: 100 });
 		const floor = new Map([['103,101', [909, 512]]]); // cell -> items lying there
@@ -800,14 +807,14 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(asked.aloot[asked.aloot.length - 1] === 'reset', 'Stop clears the @alootid list again');
 		e.dispose();
 	}
-	{
+	if (mine()) {
 		const n = normalizeProfile({ loot: { mode: 'zz', items: { prt_fild08: [909, 'x', 909] } }, hunt: { portalSafe: false }, recovery: { deathToken: false } });
 		ok(n.loot.mode === 'off' && n.loot.items.prt_fild08.length === 1 && n.hunt.portalSafe === false && n.recovery.deathToken === false, 'settings validated');
 		ok(defaultProfile().hunt.portalSafe === true && defaultProfile().recovery.deathToken === true && defaultProfile().loot.mode === 'off', 'defaults: portals avoided, Tokens used, loot off');
 	}
 
 	// --- skills only: no basic attack in the gaps, the skill is pressed until the game takes it
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		let refuse = 4; // the first presses hit the cooldown
@@ -835,7 +842,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(gaps.every((d) => d >= 100 && d < 600), 'a refused press is pressed again right away (spam): ' + gaps.join(', ') + ' ms');
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		// Basic attacks on (the default): unchanged, a swing after the skill.
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
@@ -849,7 +856,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// --- loot right after the kill
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		const floor = new Map([['101,100', [909]]]);
@@ -884,7 +891,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// --- teleport when nothing is found, from 1 s
-	{
+	if (mine()) {
 		ok(normalizeProfile({ recovery: { idleTpSec: 1 } }).recovery.idleTpSec === 1, 'teleport-when-idle can be 1 s');
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
@@ -897,7 +904,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// --- roaming keeps its goal through a fight (no going back around the kill spot)
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.far = [{ gid: 41, cls: 1002, x: 170, y: 100, hp: 100 }, { gid: 42, cls: 1002, x: 172, y: 101, hp: 100 }];
 		const e = createEngine(api, { catalog });
@@ -920,7 +927,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// --- teleports that do not move you: stop after two, never burn wings
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const orig = api.server.request;
 		let asked = 0;
@@ -936,7 +943,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(/did not move you/.test(e.view().reason) || e.diagnostics().events.some((x) => x.ev === 'teleport-missed'), 'and says why: ' + e.view().reason);
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		const npc = fs.readFileSync(path.join(MOD, 'npc', `huntcraft-v${V}.txt`), 'utf8').replace(/\/\/[^\n]*/g, '');
 		const tp = npc.slice(npc.indexOf('if (.@op$ == "teleport")'), npc.indexOf('if (.@op$ == "gear")'));
 		ok(!tp.includes('consumeitem') && tp.includes('warp "Random", 0, 0;'), 'the server teleports wings itself (no item script that waits for the client)');
@@ -1003,7 +1010,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	};
 	// (Discord: Knight, Skills + basic attacks, Bowling Bash "last try did not go off" again and again): the
 	// server's auto-attack swings every 700 ms and each swing blocks skills for 400 ms (rAthena canact_tick).
-	{
+	if (mine()) {
 		const BB = 62;
 		const { g, api } = mage({ skills: [BB], spec: { [BB]: { ct: 0, delay: 300, sp: 13, dmg: 30 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100000 });
@@ -1022,7 +1029,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// The old behaviour, for contrast: what the simulation counts when targeting is done by attacking.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 300, delay: 900, sp: 20, dmg: 40 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 200 });
 		const e = createEngine(api, { catalog });
@@ -1033,7 +1040,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// 1. Mage, only Fire Bolt, Sequence: casts, waits through the delay without a swing, casts again when eligible.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 300, delay: 900, sp: 20, dmg: 40 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 80 });
 		g.mobs.set(2, { gid: 2, cls: 1002, x: 107, y: 103, hp: 80 });
@@ -1049,7 +1056,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// 2. Several spells with different cooldowns (Priority): each cast when it is ready, none spammed, no swings.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [CB, FB, SS], spec: { [CB]: { ct: 250, delay: 1600, sp: 20, dmg: 20 }, [FB]: { ct: 250, delay: 900, sp: 20, dmg: 20 }, [SS]: { ct: 200, delay: 500, sp: 15, dmg: 10 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 400 });
 		const e = createEngine(api, { catalog });
@@ -1063,7 +1070,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 	// 3. Every spell on cooldown: wait, say so, keep the target, no swing. A delay the catalog doesn't know is learned
 	// (a few short probes the first time); after that the delay is waited out without pressing.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 3000, sp: 20, dmg: 10 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 900 });
 		const e = createEngine(api, { catalog });
@@ -1081,7 +1088,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// 4. Insufficient SP: no swing; sits down to recover, and says why.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], sp: 10, spec: { [FB]: { ct: 200, delay: 900, sp: 20, dmg: 10 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 110, y: 100, hp: 500 });
 		const e = createEngine(api, { catalog });
@@ -1096,7 +1103,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// 5. The target dies (someone else) during the cast: not counted as a failure; the next one is cast at.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 900, delay: 600, sp: 20, dmg: 100 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -1112,7 +1119,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 	// 6. Movement while waiting: the monster walks off during the delay; no walking after it, no attack order; the
 	// next cast goes to it when ready (the client walks into cast range by itself).
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 2000, sp: 20, dmg: 10 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 500 });
 		const e = createEngine(api, { catalog });
@@ -1127,7 +1134,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Adjacent monster with nothing targeted: a step back before targeting, so the client does not swing at once.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 600, sp: 20, dmg: 50 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		api.movement = { register: () => ({ begin(x) { g.queued = null; g.moveRequests++; g.pos = [g.pos[0] + (x < 0 ? -2 : 2), g.pos[1]]; return true; }, update: () => true, end() {}, dispose() {} }) };
@@ -1138,7 +1145,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// 7. Physical and hybrid classes keep their attacks; Basic attacks only uses no attack skill.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -1149,7 +1156,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(g.attacks >= 2 && !g.casts.includes(136), '7. Basic attacks only: swings, no attack skill (' + g.attacks + ')');
 		e.stop('Stopped'); e.dispose();
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
 		const e = createEngine(api, { catalog });
@@ -1162,7 +1169,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Configuration: Skills only with no attack skill is a setting to fix, said at Start.
-	{
+	if (mine()) {
 		const { api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile(); prof.combat.attackMode = 'skills';
@@ -1174,7 +1181,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 
 	// delay-removal gear. The real after-cast delay is short; refusals (lag, an interrupted press) must not
 	// make a ready skill count down again: the wait between casts stays near the real delay.
-	{
+	if (mine()) {
 		const { g, api } = mage({ skills: [FB], spec: { [FB]: { ct: 200, delay: 100, sp: 1, dmg: 1 } } });
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 100000 });
 		const learn = api.components.current;
@@ -1191,7 +1198,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// server: nothing that moves or acts while dead (a warp revives with 1 HP); monsters under 1% HP count.
-	{
+	if (mine()) {
 		const npc = fs.readFileSync(path.join(MOD, 'npc', `huntcraft-v${V}.txt`), 'utf8');
 		const top = npc.slice(npc.indexOf('OnCmd:'), npc.indexOf('if (.@op$ == "hello")'));
 		ok(top.includes('if (Hp <= 0 && (.@op$ == "teleport"') && ['walk', 'roam', 'goto', 'nearest', 'sit', 'stand', 'selfbuff'].every((o) => top.includes(`.@op$ == "${o}"`)), 'dead: teleport, walking, sitting and buffs are refused before any op runs');
@@ -1199,7 +1206,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 
 	// healing from the bag, no key set: the item is used by a double-click in the Inventory window.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.hp = 300; g.bag = [{ k: 'h', id: 501, idx: 5, amt: 20, name: 'Red Potion' }, { k: 'h', id: 504, idx: 9, amt: 3, name: 'White Potion' }];
 		const used = [];
@@ -1216,7 +1223,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Not shown in the Inventory window (another tab): put on the hotbar's last slot and pressed. SP the same way.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.sp = 10; g.bag = [{ k: 's', id: 505, idx: 3, amt: 50, name: 'Blue Potion' }];
 		const e = createEngine(api, { catalog });
@@ -1228,7 +1235,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Ground skills: the skill row is double-clicked, then the map is clicked where the monster stands.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.learned = new Map([[89, 10]]); // Storm Gust
 		g.mobs.set(1, { gid: 1, cls: 1002, x: 104, y: 102, hp: 100 });
@@ -1259,7 +1266,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		global.document = doc0; global.window.dispatchEvent = win0;
 	}
 	// Teleport: your choice comes first; the Infinite Flywing is no longer always first.
-	{
+	if (mine()) {
 		const npc = fs.readFileSync(path.join(MOD, 'npc', `huntcraft-v${V}.txt`), 'utf8');
 		const tp = npc.slice(npc.indexOf('if (.@op$ == "teleport")'), npc.indexOf('if (.@op$ == "gear")'));
 		ok(tp.indexOf('.@pref$ == "wing" && .@con > 0') < tp.indexOf('.@inf > 0'), 'Use first: Fly Wings comes before an Infinite Flywing when chosen');
@@ -1298,7 +1305,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	const idOf = (a) => Number(Object.keys(catalog).find((k) => catalog[k].a === a));
 	const quiet = (p) => { p.recovery.idleTp = false; p.recovery.restOn = false; return p; };
 	// Which skills are used now (LexPotocki: "some skills aren't supported yet").
-	{
+	if (mine()) {
 		const k = (a) => skillKind(catalog[idOf(a)]);
 		ok(k('AM_DEMONSTRATION').usable && /monster/.test(k('AM_DEMONSTRATION').note), 'Bomb is placed on the monster');
 		ok(k('AM_CANNIBALIZE').usable && k('AM_SPHEREMINE').usable && k('HT_ANKLESNARE').usable && k('WZ_QUAGMIRE').usable, 'Summon Flora, Marine Sphere, Ankle Snare, Quagmire usable');
@@ -1311,7 +1318,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(left <= 75, `skills not used: ${left} of ${Object.keys(catalog).length} (v1.5.9: 178)`);
 	}
 	// Buffs: what is already on you is read first (Zaphonia: every restart recast Enchant Deadly Poison, using bottles).
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.buffLeft.set(138, 60000);
 		const e = createEngine(api, { catalog });
@@ -1326,7 +1333,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// A toggle (Maximize Power) is switched on once and never pressed again while it is on.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.learned.set(114, 5);
 		const watch = setInterval(() => { if (g.casts.includes(114)) g.buffLeft.set(114, 3600000); }, 20);
@@ -1341,7 +1348,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Vern: "waiting -- finishing the cast" until a click. The client kept showing a cast; skills go on anyway.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const snap0 = api.snapshot;
 		api.snapshot = () => { const o = snap0(); return { ...o, player: { ...o.player, action: 12 } }; };
@@ -1356,7 +1363,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Zaphonia: a Sage with Free Cast stood still while casting in Skills + basic attacks.
-	{
+	if (mine()) {
 		const res = [];
 		for (const fc of [0, 1]) {
 			const { g, api } = fakeGame();
@@ -1375,7 +1382,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(res[1] >= 1 && res[0] === 0, `with Free Cast basic attacks go on while casting (${res[1]} attacks), without it not (${res[0]})`);
 	}
 	// Zaphonia: at 90% weight you can't attack: the hunt stops and says why.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.weight = 92;
 		const e = createEngine(api, { catalog });
@@ -1385,7 +1392,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.dispose();
 	}
 	// Zaphonia: a warp in the middle of the map (Ice Dungeon). Walked through it: walk back and carry on.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const req = api.server.request;
 		api.server.request = async (cmd, text) => {
@@ -1406,7 +1413,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Changing maps far from any warp (a Butterfly Wing, an NPC) still stops, as before.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const e = createEngine(api, { catalog });
 		ok(await e.start(quiet(defaultProfile())), 'map-change hunt starts');
@@ -1417,7 +1424,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.dispose();
 	}
 	// A monster across a warp is left alone (its way runs over the warp).
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		const req = api.server.request;
 		api.server.request = async (cmd, text) => (text.startsWith('portal') ? `OK|${g.pos[0]}|${g.pos[1]}|110,100;` : req(cmd, text));
@@ -1429,7 +1436,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Zaphonia: an SP potion Huntcraft didn't know, Blue Herbs she'd rather keep, and a key for SP.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.sp = 10;
 		g.bag = [{ k: 'u', id: 12345, idx: 4, amt: 9, name: 'Odd Potion' }, { k: 's', id: 510, idx: 6, amt: 30, name: 'Blue Herb' }];
@@ -1444,7 +1451,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		const n0 = normalizeProfile({ recovery: { skipItems: [510, 'x', 510], itemKinds: { 12345: 's', 7: 'q' }, spKey: 'f5', healSkill: false, itemBuffs: [12041] } }).recovery;
 		ok(n0.skipItems.join() === '510' && n0.itemKinds[12345] === 's' && !n0.itemKinds[7] && n0.spKey === 'F5' && n0.healSkill === false && n0.itemBuffs[0] === 12041, 'new recovery settings are kept and checked');
 	}
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.sp = 10; g.bag = [];
 		const e = createEngine(api, { catalog });
@@ -1456,7 +1463,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Zaphonia: Heal 3 on a Monk / Super Novice is not worth using for healing: it can be switched off.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		g.learned.set(28, 3); g.hp = 300;
 		const e = createEngine(api, { catalog });
@@ -1468,7 +1475,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		e.stop('Stopped'); e.dispose();
 	}
 	// Zaphonia: stat foods and Concentration/Awakening/Berserk Potions, kept up when ticked.
-	{
+	if (mine()) {
 		const { g, api } = fakeGame();
 		let left = 0;
 		const req = api.server.request;
@@ -1484,6 +1491,92 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(used.filter((x) => x === 9).length === 1 && !used.includes(10), 'the ticked Str Dish is eaten once, the unticked potion never (' + used.join(',') + ')');
 		ok(e.view().itemBuffs.some((x) => x.id === 645), 'the window can list the item buffs found');
 		e.stop('Stopped'); e.dispose();
+	}
+
+	// never hunt, on every map -- not ticked, not as an attacker, not as a roam goal.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 104, y: 100, hp: 100 });
+		g.mobs.set(2, { gid: 2, cls: 1080, x: 101, y: 100, hp: 100 }); // Green Plant, closer
+		const asked = []; const req = api.server.request;
+		api.server.request = async (c, t) => { if (t.startsWith('nearest')) asked.push(t); return req(c, t); };
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false;
+		prof.hunt.never = [{ id: 1080, name: 'Green Plant' }];
+		ok(await e.start(prof), 'never-hunt hunt starts');
+		await tick(500);
+		ok(g.focus === 1 && g.friendly.has(2), 'all monsters allowed: the closer plant is still left alone');
+		for (const fn of g.listeners['combat:damage'] || []) fn({ source: 2, target: g.me, amount: 5, skill: 0, own: false });
+		await tick(600);
+		ok(g.friendly.has(2) && g.focus === 1, 'Defend does not fight back against a never-hunt monster');
+		g.mobs.delete(1); g.focus = null;
+		await tick(1500);
+		ok(asked.length > 0 && asked.every((t) => t.startsWith('nearest !1080 ')) && g.focus !== 2, 'roaming asks for everything except it: ' + asked[0]);
+		e.setMobs({ [g.map]: [1080, 1002] }, prof.hunt.never);
+		await tick(300);
+		ok(g.friendly.has(2), 'never wins over a tick');
+		e.setMobs({}, []);
+		await tick(600);
+		ok(!g.friendly.has(2), 'taken off the list: hunted again at once');
+		e.stop('Stopped'); e.dispose();
+	}
+	if (mine()) {
+		const n = normalizeProfile({ hunt: { never: [{ id: 5, name: 'A' }, { id: 5, name: 'B' }, { id: 'x' }, null, ...Array.from({ length: 50 }, (_, i) => ({ id: 100 + i }))] }, stop: { minutes: 0, level: 'x', then: 'mars', timeOn: 1 } });
+		ok(n.hunt.never.length === 30 && n.hunt.never.filter((x) => x.id === 5).length === 1, 'never list: one of each, valid ids, at most 30');
+		ok(n.stop.minutes === 1 && n.stop.level === 99 && n.stop.then === 'stay' && n.stop.timeOn === false, 'stop limits cleaned');
+	}
+	// the hunt in numbers.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		g.stats = { lv: 50, jl: 20, be: 900, je: 100, nb: 1000, nj: 5000, k: 7, bag: new Map([[909, 10], [501, 5]]) };
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false;
+		await e.start(prof);
+		await tick(300);
+		ok(e.view().session.kills === 0 && e.view().session.base === 0 && e.view().session.items.length === 0, 'what you had before Start does not count');
+		g.stats = { lv: 51, jl: 20, be: 250, je: 600, nb: 1200, nj: 5000, k: 19, bag: new Map([[909, 14], [501, 2], [512, 3]]) };
+		e.stop('Stopped');
+		await tick(300);
+		const v = e.view().session;
+		ok(v.kills === 12 && v.base === 350 && v.job === 500, 'kills and EXP, over a level-up, read once more at Stop: ' + JSON.stringify([v.kills, v.base, v.job]));
+		ok(v.baseLv0 === 50 && v.baseLv === 51 && JSON.stringify(v.items) === '[{"id":909,"n":4},{"id":512,"n":3}]', 'levels and items gained (used potions are not negative loot)');
+		// Start again right away: a fresh count, and the old hunt's last read does not leak into it.
+		e.start(prof); e.stop('Stopped'); g.stats = { ...g.stats, k: 30 }; await e.start(prof);
+		await tick(1500);
+		ok(e.view().session.kills === 0 && e.view().session.baseLv0 === 51, 'a new hunt counts from zero');
+		e.stop('Stopped'); e.dispose();
+	}
+	// stop limits.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		g.stats = { lv: 60, jl: 20, be: 0, je: 0, nb: 10, nj: 10, k: 0, bag: new Map() };
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false;
+		prof.stop = { ...prof.stop, levelOn: true, level: 60, then: 'save' };
+		await e.start(prof);
+		await tick(900);
+		ok(!e.isRunning() && g.saves === 1 && e.view().reason === 'you are base level 60, and you are back at your save point', 'level reached: stops and returns: ' + e.view().reason);
+		g.saveReply = 'NO|nothing';
+		await e.start(prof);
+		await tick(900);
+		ok(!e.isRunning() && e.view().reason.includes('no Butterfly Wing'), 'no way back: says so');
+		prof.stop = { ...prof.stop, levelOn: false, noHeal: true, then: 'stay' };
+		g.bag = [{ k: 'h', id: 501, idx: 0, amt: 3, name: 'Red Potion' }];
+		await e.start(prof);
+		await tick(900);
+		ok(e.isRunning(), 'healing items left: goes on');
+		g.bag = [];
+		await tick(5600);
+		ok(!e.isRunning() && e.view().reason === 'no healing items left in your bag' && g.saves === 2, 'healing items gone: stops where you are');
+		const real = Date.now; prof.stop = { ...prof.stop, noHeal: false, timeOn: true, minutes: 2 };
+		await e.start(prof);
+		await tick(400);
+		ok(e.isRunning(), 'time not up yet');
+		Date.now = () => real() + 121000;
+		await tick(400);
+		Date.now = real;
+		ok(!e.isRunning() && e.view().reason === '2 minutes are up', 'time is up: ' + e.view().reason);
+		e.dispose();
 	}
 
 	console.log(`huntcraft engine: ${passed} checks passed`);
