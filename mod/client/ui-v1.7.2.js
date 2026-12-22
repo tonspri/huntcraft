@@ -1,5 +1,5 @@
-// Huntcraft v1.7.1: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, NEVER_MAX, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.7.1.js';
+// Huntcraft v1.7.2: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, NEVER_MAX, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.7.2.js';
 
 // Never fight back, give almost nothing, and take 1 damage a hit: the usual "leave them alone" list.
 const PLANTS = [[1078, 'Red Plant'], [1079, 'Blue Plant'], [1080, 'Green Plant'], [1081, 'Yellow Plant'], [1082, 'White Plant'], [1083, 'Shining Plant'], [1084, 'Black Mushroom'], [1085, 'Red Mushroom']];
@@ -59,7 +59,7 @@ const FAMILIES = {
 		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
 	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
 };
-// v1.7.1: renewal jobs.
+// v1.7.2: renewal jobs.
 const RENEWAL = {
 	swordman: [
 		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
@@ -318,7 +318,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		}
 	}
 
-	// v1.7.1: monster ticks count at once, for the running hunt and the next Start; other edits still wait for Save.
+	// v1.7.2: monster ticks count at once, for the running hunt and the next Start; other edits still wait for Save.
 	// With nothing saved yet there is no hunt to change: Save & Start saves them with the rest (false).
 	function applyMobs() {
 		try {
@@ -610,7 +610,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	}
 
 	// ---------------------------------------------------------------- data from the server
-	// v1.7.1: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
+	// v1.7.2: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
 	// game refuses at once used to redraw the tab, which asked again at once: an endless loop that froze the game.)
 	let learnedBusy = null, learnedFailedAt = 0;
 	function refreshLearned(force) {
@@ -945,7 +945,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		const chip = (yes, text) => `<span class="chip ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✕'} ${esc(text)}</span>`;
 		const pots = v.potions || { hp: [], sp: [], all: [] };
 		const all = pots.all || [];
-		// v1.7.1: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
+		// v1.7.2: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
 		const kindOf = (p) => (p.k === 'u' ? r.itemKinds[p.id] || '' : p.k);
 		const itemChip = (p) => {
 			const off = r.skipItems.includes(p.id);
@@ -1074,7 +1074,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	placeHud();
 	addEventListener('resize', placeHud);
 	{
-		const grip = hud.querySelector('.hud'); // v1.7.1: drag it anywhere but on its buttons
+		const grip = hud.querySelector('.hud'); // v1.7.2: drag it anywhere but on its buttons
 		let d = null;
 		grip.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button')) return; e.stopPropagation(); grip.classList.add('drag'); const r = hudHost.getBoundingClientRect(); d = { id: e.pointerId, x: e.clientX, y: e.clientY, l: r.left, t: r.top }; grip.setPointerCapture(e.pointerId); });
 		grip.addEventListener('pointermove', (e) => { if (!d || e.pointerId !== d.id) return; e.stopPropagation(); hudPos = { x: Math.round(d.l + e.clientX - d.x), y: Math.round(d.t + e.clientY - d.y) }; placeHud(); });

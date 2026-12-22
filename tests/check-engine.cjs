@@ -1333,6 +1333,28 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(g.selfbuffs.includes(138), 'and it is cast once it has run out');
 		e.stop('Stopped'); e.dispose();
 	}
+	// Improve Concentration was cast again and again while active (slow answers; casts taken for failed).
+	for (const [what, cost, answerMs, gives, most] of [['slow answers', 70, 700, true, 1], ['its SP cost is not seen', 0, 200, true, 1], ['another status than the one tracked', 70, 100, false, 3]]) if (mine()) {
+		const { g, api } = fakeGame();
+		g.learned.set(45, 10);
+		g.sp = g.maxSp = 2000;
+		let on = false, casts = 0;
+		api.components.current = () => [{ name: 'SkillList', root: { querySelector: (sel) => (sel.includes('"45"') ? { dispatchEvent() { casts++; on = gives; g.sp -= cost; return true; } } : null) } }];
+		const req = api.server.request;
+		api.server.request = async (cmd, text) => {
+			if (!text.startsWith('buffs')) return req(cmd, text);
+			const left = on ? 240000 : 0; // as it was when the server read it
+			await tick(answerMs);
+			return `OK|45:${left};`;
+		};
+		const e = createEngine(api, { catalog });
+		const prof = quiet(defaultProfile());
+		prof.combat.skills = [{ id: 45, use: 'buff', cond: 'always', val: 0, every: 0, on: true }];
+		ok(await e.start(prof), 'Improve Concentration hunt starts');
+		await tick(12000);
+		ok(casts >= 1 && casts <= most, `Improve Concentration, ${what}: ${casts} cast(s) in 12 s, at most ${most}`);
+		e.stop('Stopped'); e.dispose();
+	}
 	// A toggle (Maximize Power) is switched on once and never pressed again while it is on.
 	if (mine()) {
 		const { g, api } = fakeGame();
