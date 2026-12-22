@@ -2,6 +2,42 @@
 
 A mod for [Ragnarok Offline](https://github.com/Flux159/ragnarokoffline.app): an in-game **Auto Combat** window. Set up your hunt inside the game (skills, monsters, roaming, recovery, teleporting), press **Save & Start**, and your character hunts the way you set it up. Renewal and pre-renewal, on a normal player account.
 
+## Pictures
+
+> These show **v1.7.0**, which is still being tested. The [latest release](https://github.com/tonspri/huntcraft/releases/latest) doesn't have the Session tab or the never-hunt list yet. They were made with a demo character, so the numbers are examples.
+
+![A short tour: suggest a setup, leave plants alone, start the hunt, stop at a level](docs/huntcraft-demo.gif)
+
+### Combat: your skills, in your order
+
+Huntcraft finds the skills your character knows. Click one to add it, or let it suggest a setup for your class. For each skill, choose what to use it on, when (your HP or SP, the target's HP, how many monsters are near) and how often.
+
+<img src="docs/1-combat.png" width="720" alt="Combat tab: a skill list with Enchant Poison, Poison React, Sonic Blow and Envenom, and the character's other skills below">
+
+### Hunting: which monsters, and where
+
+Roam the whole map or hold one spot. Tick monsters to hunt only those; each map keeps its own list. *New in v1.7.0:* press 🚫 to leave a monster alone on every map, even when it attacks you. One click adds all plants and mushrooms.
+
+<img src="docs/2-hunting.png" width="720" alt="Hunting tab: the monsters on the map, plants crossed out, and the never-hunt list below">
+
+### Session: your hunt in numbers *(new in v1.7.0)*
+
+Time, kills, base and job EXP (total and per hour), levels, deaths and the items you gained. Set a limit if you like: a time, a base level, or no healing items left. Then stay where you are, or return to your save point with Teleport Lv 2 or a Butterfly Wing.
+
+<img src="docs/3-session.png" width="720" alt="Session tab: time, kills and EXP per hour, items gained, and the stop limits">
+
+### Recovery: healing, SP, buffs and danger
+
+It uses the healing and SP items in your bag; click one to skip it. Keep stat foods and potions up, sit down to rest, teleport away from danger, and choose what happens when you die.
+
+<img src="docs/4-recovery.png" width="720" alt="Recovery tab: healing at 50% HP with Heal and Red Potions, SP items and item buffs">
+
+### Loot: what to pick up
+
+Nothing, everything, or only the items you tick from the drops on this map.
+
+<img src="docs/5-loot.png" width="720" alt="Loot tab: ticked items mode with the drops of every monster on the map">
+
 ## What is here
 
 | Path | What it is |
