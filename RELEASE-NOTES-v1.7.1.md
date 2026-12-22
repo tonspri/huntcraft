@@ -1,4 +1,4 @@
-# Huntcraft v1.7.0
+# Huntcraft v1.7.1
 
 ## New
 - **Never hunt:** press 🚫 next to a monster on the Hunting tab to leave it alone on every map, even when it attacks
@@ -13,3 +13,9 @@
   (thanks Gilgamesh).
 - The closest monster is targeted first, and a stuck character gets moving again sooner.
 - **Refresh drops** on the Loot tab reads the drops again instead of showing the same list.
+- **Lighter on the game and the server:** about half as many requests while fighting, and nearby monsters are looked up
+  in a much cheaper way.
+- **Low HP:** after getting away it sits down at once, and it no longer teleports again and again where nothing is near.
+  An unanswered teleport is tried again in seconds instead of after half a minute.
+- **Bows and other skills on a busy server:** a skill that is confirmed late is waited for instead of pressed over.
+- **Status panel:** keeps its width, and you can drag it from anywhere on it (point at the text to read all of it).

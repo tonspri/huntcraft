@@ -1,5 +1,5 @@
-// Huntcraft v1.7.0: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, NEVER_MAX, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.7.0.js';
+// Huntcraft v1.7.1: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, NEVER_MAX, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.7.1.js';
 
 // Never fight back, give almost nothing, and take 1 damage a hit: the usual "leave them alone" list.
 const PLANTS = [[1078, 'Red Plant'], [1079, 'Blue Plant'], [1080, 'Green Plant'], [1081, 'Yellow Plant'], [1082, 'White Plant'], [1083, 'Shining Plant'], [1084, 'Black Mushroom'], [1085, 'Red Mushroom']];
@@ -59,7 +59,7 @@ const FAMILIES = {
 		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
 	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
 };
-// v1.7.0: renewal jobs.
+// v1.7.1: renewal jobs.
 const RENEWAL = {
 	swordman: [
 		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
@@ -268,11 +268,12 @@ tr.sk td:last-child { white-space: nowrap; width: 60px; padding-right: 6px; }
 
 const HUD_CSS = `
 :host { position: fixed; z-index: 8990; font: 11px "Segoe UI", Tahoma, sans-serif; }
-.hud { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border: 1px solid rgba(255, 255, 255, .95); border-radius: 14px; color: #47476b; min-width: 170px; max-width: 300px;
+.hud { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 4px; border: 1px solid rgba(255, 255, 255, .95); border-radius: 14px; color: #47476b; box-sizing: border-box; width: 280px; max-width: 100vw; cursor: grab; touch-action: none; user-select: none;
 	background: linear-gradient(160deg, rgba(201, 214, 248, .96), rgba(245, 223, 233, .96)); box-shadow: 0 4px 14px rgba(36, 44, 96, .35); }
-.grip { width: 24px; height: 24px; background: no-repeat center/100% 100%; image-rendering: pixelated; cursor: grab; flex: none; }
+.grip { width: 24px; height: 24px; background: no-repeat center/100% 100%; image-rendering: pixelated; flex: none; }
+.hud.drag { cursor: grabbing; }
 .txt { flex: 1; min-width: 0; line-height: 1.2; }
-.txt b { display: block; white-space: nowrap; font-size: 11px; color: #3559bd; }
+.txt b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: #3559bd; }
 .txt span { display: block; font-size: 10px; color: #7d7fa3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 button { font: 700 11px "Segoe UI", Tahoma, sans-serif; border: 1px solid rgba(255, 255, 255, .6); border-radius: 11px; color: #fff; padding: 3px 10px; cursor: pointer; flex: none;
 	background: linear-gradient(#6d97ee, #3559bd); box-shadow: 0 2px 6px rgba(53, 89, 189, .4); transition: transform .12s ease; }
@@ -317,7 +318,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		}
 	}
 
-	// v1.7.0: monster ticks count at once, for the running hunt and the next Start; other edits still wait for Save.
+	// v1.7.1: monster ticks count at once, for the running hunt and the next Start; other edits still wait for Save.
 	// With nothing saved yet there is no hunt to change: Save & Start saves them with the rest (false).
 	function applyMobs() {
 		try {
@@ -609,7 +610,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	}
 
 	// ---------------------------------------------------------------- data from the server
-	// v1.7.0: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
+	// v1.7.1: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
 	// game refuses at once used to redraw the tab, which asked again at once: an endless loop that froze the game.)
 	let learnedBusy = null, learnedFailedAt = 0;
 	function refreshLearned(force) {
@@ -944,7 +945,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		const chip = (yes, text) => `<span class="chip ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✕'} ${esc(text)}</span>`;
 		const pots = v.potions || { hp: [], sp: [], all: [] };
 		const all = pots.all || [];
-		// v1.7.0: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
+		// v1.7.1: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
 		const kindOf = (p) => (p.k === 'u' ? r.itemKinds[p.id] || '' : p.k);
 		const itemChip = (p) => {
 			const off = r.skipItems.includes(p.id);
@@ -1057,7 +1058,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	const hudHost = document.createElement('div');
 	hudHost.id = 'huntcraft-hud';
 	const hud = hudHost.attachShadow({ mode: 'open' });
-	hud.innerHTML = `<style>${HUD_CSS}</style><div class="hud"><div class="grip" title="Drag to move"></div><div class="txt"><b>Huntcraft</b><span>Stopped</span></div><button class="go">Start</button><button class="gear" title="Huntcraft settings">⚙</button></div>`;
+	hud.innerHTML = `<style>${HUD_CSS}</style><div class="hud"><div class="grip"></div><div class="txt"><b>Huntcraft</b><span>Stopped</span></div><button class="go">Start</button><button class="gear" title="Huntcraft settings">⚙</button></div>`;
 	hud.querySelector('.grip').style.backgroundImage = `url("${pictures.rest}")`;
 	hudHost.style.display = 'none';
 	document.body.append(hudHost);
@@ -1073,11 +1074,11 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	placeHud();
 	addEventListener('resize', placeHud);
 	{
-		const grip = hud.querySelector('.grip');
+		const grip = hud.querySelector('.hud'); // v1.7.1: drag it anywhere but on its buttons
 		let d = null;
-		grip.addEventListener('pointerdown', (e) => { e.stopPropagation(); const r = hudHost.getBoundingClientRect(); d = { id: e.pointerId, x: e.clientX, y: e.clientY, l: r.left, t: r.top }; grip.setPointerCapture(e.pointerId); });
+		grip.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button')) return; e.stopPropagation(); grip.classList.add('drag'); const r = hudHost.getBoundingClientRect(); d = { id: e.pointerId, x: e.clientX, y: e.clientY, l: r.left, t: r.top }; grip.setPointerCapture(e.pointerId); });
 		grip.addEventListener('pointermove', (e) => { if (!d || e.pointerId !== d.id) return; e.stopPropagation(); hudPos = { x: Math.round(d.l + e.clientX - d.x), y: Math.round(d.t + e.clientY - d.y) }; placeHud(); });
-		const end = (e) => { if (!d || e.pointerId !== d.id) return; d = null; try { api.preferences.set(HUD_KEY, hudPos); } catch {} };
+		const end = (e) => { if (!d || e.pointerId !== d.id) return; d = null; grip.classList.remove('drag'); if (hudPos) try { api.preferences.set(HUD_KEY, hudPos); } catch {} };
 		grip.addEventListener('pointerup', end);
 		grip.addEventListener('pointercancel', end);
 	}
@@ -1085,11 +1086,15 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	hud.querySelector('.go').addEventListener('click', () => { if (engine.isRunning()) engine.stop('Stopped'); else startSaved(); });
 	hud.querySelector('.gear').addEventListener('click', () => open());
 	function renderHud(v) {
-		hud.querySelector('.txt span').textContent = `${v.state}${v.reason ? ` — ${v.reason}` : ''}`;
+		const put = (sel, text) => { const el = hud.querySelector(sel); if (el.textContent !== text) el.textContent = text; };
+		const line = `${v.state}${v.reason ? ` — ${v.reason}` : ''}`;
+		put('.txt span', line);
+		const tip = `${line}\nDrag to move`; // the pill keeps its width: the whole text is here
+		if (hud.querySelector('.txt').title !== tip) hud.querySelector('.txt').title = tip;
 		const s = v.session;
-		hud.querySelector('.txt b').textContent = v.running && s ? `Huntcraft · ${time(s.secs)} · ${short(s.kills)} kill${s.kills === 1 ? '' : 's'}` : 'Huntcraft';
+		put('.txt b', v.running && s ? `Huntcraft · ${time(s.secs)} · ${short(s.kills)} kill${s.kills === 1 ? '' : 's'}` : 'Huntcraft');
 		const go = hud.querySelector('.go');
-		go.textContent = v.running ? 'Stop' : 'Start';
+		put('.go', v.running ? 'Stop' : 'Start');
 		go.classList.toggle('stop', v.running);
 	}
 

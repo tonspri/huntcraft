@@ -86,7 +86,7 @@ function fakeGame() {
 			player: { id: g.me, characterId: 150001, name: 'Tester', position: [...g.pos], hp: g.hp, maxHp: g.maxHp, sp: g.sp, maxSp: g.maxSp },
 			target: g.focus ? { id: g.focus, class: g.mobs.get(g.focus)?.cls ?? 0, name: '', hp: 0, maxHp: 0 } : null,
 		}),
-		server: { request: async (cmd, text) => { assert.strictEqual(cmd, 'huntcraft'); return server(text); } },
+		server: { request: async (cmd, text) => { assert.strictEqual(cmd, 'huntcraft'); if (g.noAnswer?.(text)) throw new Error('timeout'); const r = server(text); if (g.late) await new Promise((go) => setTimeout(go, g.late)); return r; } },
 		monsters: { friendly(gid, on) { if (on) g.friendly.add(gid); else g.friendly.delete(gid); return true; }, friendlySupported: () => true },
 		components: { current: () => [{ name: 'SkillList', root: { querySelector(sel) { const m = /data-index="([0-9]+)"/.exec(sel); if (!m || !g.learned.has(Number(m[1]))) return null; return { dispatchEvent(ev) { if (ev.type === 'dblclick') { g.casts.push(Number(m[1])); g.sp -= 10; } return true; } }; } } }] },
 		actions: {
@@ -424,7 +424,8 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(g.sitting === true, 'sits again when low');
 		g.emit('combat:damage', { source: 77, target: g.me, amount: 40, skill: 0, own: false, by: 'other' });
 		await tick(400);
-		ok(g.sitting === false, 'hit while sitting: stands up to fight back');
+		// it stands up, gets away (rest teleport) and sits down where nothing is hitting it.
+		ok(g.requests.filter((x) => x === 'stand').length === 2 && g.teleports === 1 && g.sitting, 'hit while sitting: stands up, gets away, sits again');
 		e.stop('Stopped');
 		e.dispose();
 	}
@@ -1577,6 +1578,92 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		Date.now = real;
 		ok(!e.isRunning() && e.view().reason === '2 minutes are up', 'time is up: ' + e.view().reason);
 		e.dispose();
+	}
+
+	// low HP: one teleport away from what hits you, then sit; no hopping where nothing is near.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100, aggro: true });
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false; prof.recovery.critHp = 20; prof.recovery.healItems = false;
+		await e.start(prof);
+		const real = g.mobs; g.hp = 100;
+		g.emit('combat:damage', { source: 1, target: g.me, amount: 40, skill: 0, own: false, by: 'other' });
+		for (let i = 0; i < 20 && !g.teleports; i++) await tick(50);
+		g.mobs = new Map(); real.clear(); // left behind
+		await tick(800);
+		ok(g.teleports === 1 && g.sitting === true, 'sits within a second of landing at low HP');
+		await tick(5000);
+		ok(g.teleports === 1 && e.view().state === 'Resting', 'and stays: no more teleports with nothing near: ' + g.teleports);
+		e.stop('Stopped'); e.dispose();
+	}
+	// an unanswered teleport is tried again in seconds, not after half a minute.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		let lost = 1;
+		g.noAnswer = (x) => x.startsWith('teleport') && lost-- > 0;
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100, aggro: true });
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false; prof.recovery.critHp = 20; prof.recovery.healItems = false;
+		await e.start(prof); g.hp = 100;
+		await tick(5000);
+		ok(g.teleports >= 1, 'tried again after no answer');
+		e.stop('Stopped'); e.dispose();
+	}
+	// a server that answers half a second late: a bow skill confirmed that late still counts, and is not pressed over.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		g.late = 450; g.learned.set(46, 9); g.gear = { w: 11, at: 1, ac: 500 };
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 108, y: 100, hp: 100 });
+		const lines = [];
+		const e = createEngine(api, { catalog, log: (x) => lines.push(String(x)) });
+		const prof = defaultProfile(); prof.recovery.idleTp = false;
+		prof.combat.skills = [{ id: 46, use: 'attack', cond: 'always', val: 0, every: 0, on: true }];
+		await e.start(prof);
+		let seen = 0;
+		const hits = setInterval(() => { for (; seen < g.casts.length; seen++) setTimeout(() => g.emit('combat:damage', { source: g.me, target: 1, amount: 100, skill: 46, own: true, by: 'me' }), 500); }, 20);
+		await tick(6000);
+		clearInterval(hits);
+		const failed = lines.filter((x) => x.includes('did not go off')).length;
+		ok(g.casts.length >= 6 && failed === 0, 'late confirmations are waited for: casts ' + g.casts.length + ', given up ' + failed);
+		ok(lines.length >= 0 && /requests/.test(e.diagnostics().speed), 'diagnostics say how fast the server answers: ' + e.diagnostics().speed);
+		e.stop('Stopped'); e.dispose();
+	}
+	// a list asked for before a teleport is about the old place: not used.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		g.late = 300;
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 103, y: 100, hp: 100 });
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false;
+		await e.start(prof);
+		const n = g.requests.length;
+		for (let i = 0; i < 200 && !g.requests.slice(n).includes('scan'); i++) await tick(10);
+		g.pos = [200, 200]; g.mobs = new Map(); g.focus = null; // the answer on its way still lists monster 1
+		await tick(420);
+		ok(e.view().nearby === 0, 'the old place is not hunted after landing');
+		e.stop('Stopped'); e.dispose();
+	}
+	// how much a fight asks of the server and the game.
+	if (mine()) {
+		const { g, api } = fakeGame();
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 105, y: 100, hp: 100 });
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); prof.recovery.idleTp = false; prof.combat.skills = [];
+		await e.start(prof);
+		const hits = setInterval(() => g.emit('combat:damage', { source: g.me, target: 1, amount: 1, skill: 0, own: true, by: 'me' }), 400);
+		g.requests.length = 0; g.attacks = 0;
+		await tick(6000);
+		clearInterval(hits);
+		console.log('fight: ' + g.requests.length * 10 + ' requests/min, ' + g.attacks * 10 + ' attack orders/min');
+		ok(g.requests.length <= 14, 'few requests in a fight: ' + g.requests.length + ' in 6 s');
+		// A dead focus the game keeps for a while does not set off an attack order every tick.
+		const snap0 = api.snapshot;
+		api.snapshot = () => { const x = snap0(); x.target = { id: 1, class: 1002, hp: 0, maxHp: 100 }; return x; };
+		g.attacks = 0;
+		await tick(1500);
+		ok(g.attacks <= 6, 'attack orders with a dead focus: ' + g.attacks + ' in 1.5 s');
+		e.stop('Stopped'); e.dispose();
 	}
 
 	console.log(`huntcraft engine: ${passed} checks passed`);
