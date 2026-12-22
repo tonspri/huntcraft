@@ -1,4 +1,4 @@
-# Huntcraft v1.7.2
+# Huntcraft v1.7.3
 
 An in-game **Auto Combat** window for Ragnarok Offline. Set up the hunt inside the game, press **Save & Start**,
 and your character hunts the way you configured it. No launcher pages, no JSON files, no GM rights.
@@ -123,12 +123,12 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 huntcraft/
 ├── mod.json
 ├── client/index.js                 entry: window, badge, Escape menu button
-├── client/engine-v1.7.2.js        the hunt: targets, skills, movement, recovery
-├── client/ui-v1.7.2.js            the Auto Combat window and the status panel
-├── client/launcher-v1.7.2.js      the badge
-├── client/skills-v1.7.2.json      skill catalog (target type, cooldown, cast time, duration, SP)
-├── client/badge-*-v1.7.2.png
-├── npc/huntcraft-v1.7.2.txt       the @huntcraft server script (bound at level 0)
+├── client/engine-v1.7.3.js        the hunt: targets, skills, movement, recovery
+├── client/ui-v1.7.3.js            the Auto Combat window and the status panel
+├── client/launcher-v1.7.3.js      the badge
+├── client/skills-v1.7.3.json      skill catalog (target type, cooldown, cast time, duration, SP)
+├── client/badge-*-v1.7.3.png
+├── npc/huntcraft-v1.7.3.txt       the @huntcraft server script (bound at level 0)
 └── data/texture/ui/esc_hcr_*.bmp   Escape menu buttons
 ```
 

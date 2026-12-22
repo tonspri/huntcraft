@@ -37,7 +37,7 @@ function fakeGame() {
 		g.requests.push(op);
 		if (op === 'hello') return `OK|1.0.0|renewal|${g.pos[0]}|${g.pos[1]}`;
 		if (op === 'skills') return 'OK|' + [...g.learned].map(([id, lv]) => `${id}:${lv};`).join('');
-		if (op === 'scan') return `OK|${g.map}|${g.pos[0]}|${g.pos[1]}|${g.weight || 0}|` + [...g.mobs.values()].map((m) => `${m.gid},${m.cls},${m.x},${m.y},${m.hp},${m.aggro ? 1 : 0};`).join('');
+		if (op === 'scan') return `OK|${g.map}|${g.pos[0]}|${g.pos[1]}|${g.weight || 0}|` + [...g.mobs.values()].map((m) => `${m.gid},${m.cls},${m.x},${m.y},${m.hp},${(m.aggro ? 1 : 0) + (m.fierce ? 2 : 0)};`).join('');
 		if (op === 'mapmobs') return `OK|${g.map}|1002,5,1,Poring;1113,3,3,Drops;`;
 		if (op === 'buffs') return 'OK|' + a[0].split(',').map((id) => `${id}:${g.buffLeft.get(Number(id)) ?? 0};`).join('');
 		if (op === 'walk' || op === 'roam') { g.walks.push([op, ...a.map(Number)]); if (g.roamMoves && op === 'roam') g.pos = [g.pos[0] + 3, g.pos[1]]; return `OK|${a[0]}|${a[1]}`; }
@@ -431,14 +431,14 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 	if (mine()) {
 		const { g, api } = fakeGame();
-		g.mobs.set(1, { gid: 1, cls: 1002, x: 102, y: 100, hp: 100 });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 102, y: 100, hp: 100, fierce: true });
 		const e = createEngine(api, { catalog });
 		const prof = defaultProfile();
 		prof.recovery.critHp = 10;
 		ok(await e.start(prof), 'rest-teleport hunt starts');
 		g.hp = 300;
 		await tick(600);
-		ok(g.teleports === 1, 'low HP with a monster close: teleports away first');
+		ok(g.teleports === 1, 'low HP with an aggressive monster close: teleports away first');
 		await tick(700);
 		ok(g.sitting === true, 'then sits down where it landed');
 		e.stop('Stopped');
@@ -502,7 +502,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 	}
 	if (mine()) {
 		const { g, api } = fakeGame();
-		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100 });
+		g.mobs.set(1, { gid: 1, cls: 1002, x: 101, y: 100, hp: 100, aggro: true });
 		const e = createEngine(api, { catalog });
 		ok(await e.start(defaultProfile()), 'critical hunt starts');
 		g.hp = 150; // 15%, under the 20% line
@@ -1617,6 +1617,24 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 		ok(g.teleports === 1 && g.sitting === true, 'sits within a second of landing at low HP');
 		await tick(5000);
 		ok(g.teleports === 1 && e.view().state === 'Resting', 'and stays: no more teleports with nothing near: ' + g.teleports);
+		e.stop('Stopped'); e.dispose();
+	}
+	// the author's log: 17% HP on a crowded map, 22 teleports in 129 s, never resting. [name, Rest on, aggressive, teleports allowed]
+	for (const [name, restOn, fierce, most] of [['Rest on, harmless monsters', true, false, 1], ['Rest off, harmless monsters', false, false, 1], ['Rest on, aggressive monsters', true, true, 4], ['Rest off, aggressive monsters', false, true, 4]]) if (mine()) {
+		const { g, api } = fakeGame();
+		g.wings = 99;
+		// Wherever you land, monsters stand 3 cells away.
+		Object.defineProperty(g, 'mobs', { value: { set() {}, get: (id) => [...g.mobs.values()].find((x) => x.gid === id), values: () => [[3, 0], [0, 3], [-3, 0]].map(([dx, dy], i) => ({ gid: g.teleports * 10 + i + 1, cls: 1002, x: g.pos[0] + dx, y: g.pos[1] + dy, hp: 100, fierce, aggro: false }))[Symbol.iterator]() } });
+		const e = createEngine(api, { catalog });
+		const prof = defaultProfile(); Object.assign(prof.recovery, { idleTp: true, idleTpSec: 1, stuckSec: 1, critHp: 20, healItems: false, restOn });
+		g.hp = 170;
+		await e.start(prof);
+		g.emit('combat:damage', { source: 1, target: g.me, amount: 40, skill: 0, own: false, by: 'other' });
+		await tick(18000);
+		ok(g.teleports <= most && g.sitting && e.view().state === 'Resting', `17% HP, ${name}: ${g.teleports} teleport(s) in 18 s (at most ${most}), ${e.view().state}`);
+		g.hp = restOn ? 910 : 510;
+		await tick(500);
+		ok(!g.sitting, `${name}: stands up again at ${g.hp / 10}% HP`);
 		e.stop('Stopped'); e.dispose();
 	}
 	// an unanswered teleport is tried again in seconds, not after half a minute.

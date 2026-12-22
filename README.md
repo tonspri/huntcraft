@@ -16,11 +16,11 @@ Huntcraft finds the skills your character knows. Click one to add it, or let it 
 
 ### Hunting: which monsters, and where
 
-Roam the whole map or hold one spot. Tick monsters to hunt only those; each map keeps its own list. *New in v1.7.2:* press 🚫 to leave a monster alone on every map, even when it attacks you. One click adds all plants and mushrooms.
+Roam the whole map or hold one spot. Tick monsters to hunt only those; each map keeps its own list. *New in v1.7.3:* press 🚫 to leave a monster alone on every map, even when it attacks you. One click adds all plants and mushrooms.
 
 <img src="docs/2-hunting.png" width="720" alt="Hunting tab: the monsters on the map, plants crossed out, and the never-hunt list below">
 
-### Session: your hunt in numbers *(new in v1.7.2)*
+### Session: your hunt in numbers *(new in v1.7.3)*
 
 Time, kills, base and job EXP (total and per hour), levels, deaths and the items you gained. Set a limit if you like: a time, a base level, or no healing items left. Then stay where you are, or return to your save point with Teleport Lv 2 or a Butterfly Wing.
 
