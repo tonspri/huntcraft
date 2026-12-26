@@ -1,4 +1,4 @@
-// Huntcraft v1.7.3: the launcher badge. Same behaviour as the Item Repair Hub badge: shown only in game, docked left of
+// Huntcraft v1.8.0: the launcher badge. Same behaviour as the Item Repair Hub badge: shown only in game, docked left of
 // the RODEX icon (or left of the Item Repairs badge when that one is there), draggable, position remembered.
 export const POSITION_KEY = 'launcher-position-v1';
 const SIZE = 40, GAP = 4, FALLBACK = { right: 62, bottom: 28 };

@@ -1,5 +1,5 @@
-// Huntcraft v1.7.3: the Auto Combat window (api.ui.window) and the small movable status panel.
-import { defaultProfile, normalizeProfile, NEVER_MAX, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.7.3.js';
+// Huntcraft v1.8.0: the Auto Combat window (api.ui.window) and the small movable status panel.
+import { defaultProfile, normalizeProfile, NEVER_MAX, skillKind, slotForKey, validKey, VERSION, WEAPON_NAMES, AMMO_NAMES } from './engine-v1.8.0.js';
 
 // Never fight back, give almost nothing, and take 1 damage a hit: the usual "leave them alone" list.
 const PLANTS = [[1078, 'Red Plant'], [1079, 'Blue Plant'], [1080, 'Green Plant'], [1081, 'Yellow Plant'], [1082, 'White Plant'], [1083, 'Shining Plant'], [1084, 'Black Mushroom'], [1085, 'Red Mushroom']];
@@ -59,7 +59,7 @@ const FAMILIES = {
 		['NJ_KOUENKA', 'attack'], ['NJ_HYOUSENSOU', 'attack'], ['NJ_HUUMA', 'attack'], ['NJ_KUNAI', 'attack'], ['NJ_SYURIKEN', 'attack']] },
 	summoner: { name: 'Summoner', pre: ['SU'], setup: [] },
 };
-// v1.7.3: renewal jobs.
+// v1.8.0: renewal jobs.
 const RENEWAL = {
 	swordman: [
 		['DK_CHARGINGPIERCE', 'buff'], ['DK_SERVANTWEAPON', 'buff'], ['IG_HOLY_SHIELD', 'buff'], ['LG_PRESTIGE', 'buff'],
@@ -79,6 +79,7 @@ const RENEWAL = {
 	acolyte: [
 		['IQ_POWERFUL_FAITH', 'buff'], ['CD_ARGUTUS_TELUM', 'buff'], ['CD_ARGUTUS_VITA', 'buff'], ['AB_CLEMENTIA', 'buff'], ['AB_CANTO', 'buff'],
 		['AB_PRAEFATIO', 'buff'], ['SR_RAISINGDRAGON', 'buff'],
+		['MO_BODYRELOCATION', 'self'], ['IQ_EXPOSION_BLASTER', 'attack'],
 		['CD_ARBITRIUM', 'attack'], ['CD_FRAMEN', 'attack'], ['CD_PETITIO', 'attack'], ['CD_EFFLIGO', 'attack'], ['IQ_FIRST_BRAND', 'attack'],
 		['SR_KNUCKLEARROW', 'attack']],
 	merchant: [
@@ -318,7 +319,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		}
 	}
 
-	// v1.7.3: monster ticks count at once, for the running hunt and the next Start; other edits still wait for Save.
+	// v1.8.0: monster ticks count at once, for the running hunt and the next Start; other edits still wait for Save.
 	// With nothing saved yet there is no hunt to change: Save & Start saves them with the rest (false).
 	function applyMobs() {
 		try {
@@ -610,7 +611,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	}
 
 	// ---------------------------------------------------------------- data from the server
-	// v1.7.3: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
+	// v1.8.0: one request at a time, and after no answer the Combat tab waits 5 s before asking again. (A request the
 	// game refuses at once used to redraw the tab, which asked again at once: an endless loop that froze the game.)
 	let learnedBusy = null, learnedFailedAt = 0;
 	function refreshLearned(force) {
@@ -687,11 +688,13 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			.filter((e) => e.id && learned.get(e.id) > 0 && skillKind(catalog[e.id]).usable)
 			.filter((e, _, all) => !Object.entries(REPLACES).some(([n, old]) => catalog[e.id].a === old && all.some((o) => catalog[o.id].a === n)))
 			.slice(0, cap);
-		const list = [...take('self', 2), ...take('buff', 4), ...take('attack', 6)];
+		// Snap + Explosion Blaster (Inquisitor): only together, and then Skills only.
+		const blaster = learned.get(byAegis.get('IQ_EXPOSION_BLASTER')) > 0;
+		const list = [...take('self', 2), ...take('buff', 4), ...take('attack', 6)].filter((e) => blaster || !skillKind(catalog[e.id]).move);
 		for (const s of list) if (catalog[s.id]?.t === 'S' && s.use === 'attack') s.use = 'self';
 		if (!list.length) { if (quiet) return false; return genericSetup(false); }
 		draft.combat.skills = list;
-		const caster = F === FAMILIES.mage && list.some((e) => e.use === 'attack');
+		const caster = list.some((e) => skillKind(catalog[e.id]).move) || (F === FAMILIES.mage && list.some((e) => e.use === 'attack'));
 		if (caster) { draft.combat.attackMode = 'skills'; draft.combat.basicAttack = false; }
 		if (quiet) dirty = true; else changed();
 		flash(`${quiet ? 'Found' : 'Suggested'} ${list.length} skills${caster ? ', Skills only' : ''} — check them, then Save`);
@@ -735,11 +738,11 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			return `<tr class="sk">
 				<td class="n"><input type="checkbox" data-f="on" data-i="${i}" ${s.on ? 'checked' : ''} title="Use this skill"></td>
 				<td class="name"><div class="nm">${icon(s.id)}<div>${serverCast ? '<span class="k srv" title="Cast on you by the server when it runs out">★</span>' : ''}<b>${esc(skillLabel(s.id))}</b>${lv ? ` <span class="muted">Lv ${lv}</span>` : ''}${notes.length ? `<br>${notes.join(' · ')}` : ''}<span class="sst" data-i="${i}"></span></div></div></td>
-				<td><select data-f="use" data-i="${i}">
+				<td>${kind.move ? 'Jump to monsters' : `<select data-f="use" data-i="${i}">
 					<option value="attack" ${s.use === 'attack' ? 'selected' : ''}>On target</option>
 					<option value="self" ${s.use === 'self' ? 'selected' : ''}>Self, in a fight</option>
 					<option value="buff" ${s.use === 'buff' ? 'selected' : ''}>Keep buff up</option>
-				</select></td>
+				</select>`}</td>
 				<td><select data-f="cond" data-i="${i}">
 					<option value="always" ${s.cond === 'always' ? 'selected' : ''}>Always</option>
 					<option value="thp_ge" ${s.cond === 'thp_ge' ? 'selected' : ''}>Target HP ≥</option>
@@ -765,7 +768,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 			ids.sort((a, b) => (skillKind(catalog[b]).usable - skillKind(catalog[a]).usable) || (famRe.test(catalog[b].a) - famRe.test(catalog[a].a)) || catalog[a].n.localeCompare(catalog[b].n));
 			for (const id of ids) {
 				const kind = skillKind(catalog[id]);
-				chips.push(`<button class="skchip" data-act="add" data-id="${id}" ${kind.usable ? `title="Add ${esc(catalog[id].n)}"` : `disabled title="${esc(kind.note)}"`}>${icon(id)}<span>${esc(catalog[id].n)}<small>Lv ${learned.get(id)}${kind.usable ? '' : ' · not supported yet'}</small></span></button>`);
+				chips.push(`<button class="skchip" data-act="add" data-id="${id}" ${kind.usable ? `title="Add ${esc(catalog[id].n)}"` : `disabled title="${esc(kind.note)}"`}>${icon(id)}<span>${esc(catalog[id].n)}<small>Lv ${learned.get(id)}${kind.usable ? '' : ` · ${kind.why || 'not supported yet'}`}</small></span></button>`);
 			}
 		}
 		pane('combat').innerHTML = `
@@ -794,7 +797,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 				<button class="b gold" data-act="suggest" style="margin-left:auto">${suggestLabel}</button></div>
 			${learned ? (chips.length ? `<div class="skgrid">${chips.join('')}</div>` : '<div class="muted">Every skill you have is already in the list.</div>') : learnedFailedAt ? '<div class="warn">No answer from the server script: is Huntcraft switched on, and did you press Apply &amp; restart after updating? Trying again every few seconds.</div>' : '<div class="muted">Reading your skills…</div>'}
 			<div class="muted" style="margin-top:6px">Skills are cast from your Skill window, at the level set there, so your hotbar stays as it is.
-			Ground skills and traps are placed on the monster you fight (Safety Wall, Pneuma, Sanctuary, Volcano and the like where you stand). Toggles (Maximize Power, Auto Guard, stances…) are switched on whenever they are off. Support skills marked ★ are cast on you by the server: buffs when they run out, Heal and Aid Potion when you are hurt, Cure and Detoxify when there is something to cure. Skills that hide or move you, or that need another player, are not used.</div>`;
+			Ground skills and traps are placed on the monster you fight (Safety Wall, Pneuma, Sanctuary, Volcano and the like where you stand). Toggles (Maximize Power, Auto Guard, stances…) are switched on whenever they are off. Support skills marked ★ are cast on you by the server: buffs when they run out, Heal and Aid Potion when you are hurt, Cure and Detoxify when there is something to cure. With Skills only, Snap jumps to the next monster. Skills that hide you, leave the map or need another player are not used.</div>`;
 		paintIcons(pane('combat'));
 		paintStatus(v);
 		if (!learned && Date.now() - learnedFailedAt > 5000) refreshLearned(false);
@@ -945,7 +948,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 		const chip = (yes, text) => `<span class="chip ${yes ? 'yes' : 'no'}">${yes ? '✔' : '✕'} ${esc(text)}</span>`;
 		const pots = v.potions || { hp: [], sp: [], all: [] };
 		const all = pots.all || [];
-		// v1.7.3: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
+		// v1.8.0: what each bag item is used for, by the window's own (unsaved) settings; click to skip one.
 		const kindOf = (p) => (p.k === 'u' ? r.itemKinds[p.id] || '' : p.k);
 		const itemChip = (p) => {
 			const off = r.skipItems.includes(p.id);
@@ -1074,7 +1077,7 @@ export function createUI(api, engine, { catalog, pictures, onResetBadge = () => 
 	placeHud();
 	addEventListener('resize', placeHud);
 	{
-		const grip = hud.querySelector('.hud'); // v1.7.3: drag it anywhere but on its buttons
+		const grip = hud.querySelector('.hud'); // v1.8.0: drag it anywhere but on its buttons
 		let d = null;
 		grip.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button')) return; e.stopPropagation(); grip.classList.add('drag'); const r = hudHost.getBoundingClientRect(); d = { id: e.pointerId, x: e.clientX, y: e.clientY, l: r.left, t: r.top }; grip.setPointerCapture(e.pointerId); });
 		grip.addEventListener('pointermove', (e) => { if (!d || e.pointerId !== d.id) return; e.stopPropagation(); hudPos = { x: Math.round(d.l + e.clientX - d.x), y: Math.round(d.t + e.clientY - d.y) }; placeHud(); });

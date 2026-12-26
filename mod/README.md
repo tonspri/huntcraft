@@ -1,4 +1,4 @@
-# Huntcraft v1.7.3
+# Huntcraft v1.8.0
 
 An in-game **Auto Combat** window for Ragnarok Offline. Set up the hunt inside the game, press **Save & Start**,
 and your character hunts the way you configured it. No launcher pages, no JSON files, no GM rights.
@@ -73,6 +73,10 @@ and your character hunts the way you configured it. No launcher pages, no JSON f
   Mage family's suggested setup uses Skills only. **Ground skills** (Storm Gust, Lord of Vermilion, Meteor Storm,
   Arrow Shower…) are placed on the monster you fight. **Sequence** goes down the list in order and presses the next skill until it goes off; a skill that can't be used
   right now (SP, its condition, weapon) is passed over for that round.
+- **Snap (Inquisitor)**: add Snap to the list with Skills only and it becomes the way to monsters: buffs first (keep
+  Raising Dragon up, Snap then needs no spirit spheres), Snap onto the monster or next to it, Explosion Blaster until it
+  is dead, Snap to the next. When a Snap is blocked, refused or can't be paid for, it walks. Monsters it can't reach are
+  skipped, and it teleports from them or from an empty area only if the Recovery tab says so.
 - **Speed.** The hunt checks 10 times a second; loot is looked for the moment a monster dies; teleporting when
   nothing is found can be set from 1 second.
 - **Gear.** Skills that need a certain weapon or ammo (Double Strafe: a Bow and Arrows; Sonic Blow: a Katar) are
@@ -95,7 +99,8 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 - A **Support the author** button sits at the top of the window (it copies the link: the game window can't open pages).
 - **Traps** and ground skills are placed on the monster you fight; Safety Wall, Pneuma, Sanctuary, Volcano and the
   like where you stand. **Toggles** (Maximize Power, Auto Guard, stances) are switched on whenever they are off.
-  Skills that hide or move you (Hiding, Cloaking, Warp Portal, Snap) or need another player (Sacrifice) are not used.
+  Skills that hide you (Hiding, Cloaking), leave the map (Warp Portal) or need another player (Sacrifice, Ki Translation,
+  Power Velocity) are not used.
 - **Support skills** are aimed at the monster by the game, so they are cast on you by the server: buffs when they
   have run out (it asks the server what is on you first, so a restart doesn't recast them), Heal, Aid Potion and
   the like when your HP is below the value you set, and Cure, Detoxify and the like only when there is something to
@@ -123,12 +128,12 @@ the game asked for a target click, the touch-targeting switch). Paste it into yo
 huntcraft/
 ├── mod.json
 ├── client/index.js                 entry: window, badge, Escape menu button
-├── client/engine-v1.7.3.js        the hunt: targets, skills, movement, recovery
-├── client/ui-v1.7.3.js            the Auto Combat window and the status panel
-├── client/launcher-v1.7.3.js      the badge
-├── client/skills-v1.7.3.json      skill catalog (target type, cooldown, cast time, duration, SP)
-├── client/badge-*-v1.7.3.png
-├── npc/huntcraft-v1.7.3.txt       the @huntcraft server script (bound at level 0)
+├── client/engine-v1.8.0.js        the hunt: targets, skills, movement, recovery
+├── client/ui-v1.8.0.js            the Auto Combat window and the status panel
+├── client/launcher-v1.8.0.js      the badge
+├── client/skills-v1.8.0.json      skill catalog (target type, cooldown, cast time, duration, SP)
+├── client/badge-*-v1.8.0.png
+├── npc/huntcraft-v1.8.0.txt       the @huntcraft server script (bound at level 0)
 └── data/texture/ui/esc_hcr_*.bmp   Escape menu buttons
 ```
 

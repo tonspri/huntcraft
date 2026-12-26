@@ -1,4 +1,4 @@
-// Huntcraft v1.7.3: the server half of the in-game Auto Combat window.
+// Huntcraft v1.8.0: the server half of the in-game Auto Combat window.
 // It answers the window's requests with "@@reply" lines (kept out of chat by the client):
 //   hello                 version and era
 //   scan <r>              monsters within r cells of the player: gid,class,x,y,hp%,aggro
@@ -28,10 +28,10 @@
 // Anything a player could not do by hand is refused: walking is ordinary walking on the current map, and the
 // self-buff checks the learned level, the buff not being active, SP and the usual cast rules (unitskilluseid).
 // Bound at level 0 so a normal player account can use it.
--	script	HuntcraftV173	-1,{
+-	script	HuntcraftV180	-1,{
 OnInit:
 	bindatcmd "huntcraft", strnpcinfo(3) + "::OnCmd", 0, 99;
-	// v1.7.3: items that restore HP (h), SP (s) or both (b), from rAthena's item_db_usable (renewal + pre-renewal).
+	// v1.8.0: items that restore HP (h), SP (s) or both (b), from rAthena's item_db_usable (renewal + pre-renewal).
 	// Another healing item in the bag is listed as "u": the player says whether it is for HP or SP. Never used:
 	// Yggdrasil Berry/Seed, Royal Jelly (valuable), Ice Cream and Nice Sweet Potato (freeze/stun you).
 	setarray .hItems[0], 501, 502, 503, 504, 507, 508, 509, 512, 513, 515, 516, 517, 519, 520, 521, 522, 528, 529, 530, 531, 532, 534, 535, 537;
@@ -87,14 +87,14 @@ OnCmd:
 	}
 
 	if (.@op$ == "hello") {
-		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.7.3|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
+		dispbottom "@@reply " + .@req$ + " 1/1 OK|1.8.0|" + (checkre(0) ? "renewal" : "pre-renewal") + "|" + .@px + "|" + .@py;
 		end;
 	}
 
 	if (.@op$ == "scan") {
 		.@r = atoi(.@atcmd_parameters$[2]);
 		if (.@r < 3 || .@r > 30) .@r = 16;
-		// v1.7.3: getareaunits looks through every monster and NPC of the whole server to find the near ones, so it is asked
+		// v1.8.0: getareaunits looks through every monster and NPC of the whole server to find the near ones, so it is asked
 		// only every 2.5 s, or 12 cells on (a teleport too), for an area 14 cells wider; in between, the ones it found.
 		.@list = 0; // plain ifs: || evaluates both sides
 		if (@huntcraft_scan_map$ != .@map$) .@list = 1;
@@ -112,7 +112,7 @@ OnCmd:
 		}
 		.@k = 0;
 		freeloop(1);
-		// v1.7.3 (idea and code: Zaphonia): look at every monster in range and keep the 60 that matter most --
+		// v1.8.0 (idea and code: Zaphonia): look at every monster in range and keep the 60 that matter most --
 		// the ones attacking you, then the closest -- instead of the first 60 the server lists (crowded hallways).
 		for (.@i = 0; .@i < @huntcraft_scan_n; .@i++) {
 			.@g = @huntcraft_gid[.@i];
@@ -136,11 +136,11 @@ OnCmd:
 				.@e$[.@j] = .@e$[.@j - 1];
 			}
 			.@sc[.@at] = .@score;
-			.@e$[.@at] = .@g + "," + .@d[UMOB_CLASS] + "," + .@d[UMOB_X] + "," + .@d[UMOB_Y] + "," + ((.@d[UMOB_HP] * 100 + .@d[UMOB_MAXHP] - 1) / .@d[UMOB_MAXHP]) + "," + (.@aggro + ((.@d[UMOB_MODE] & MD_AGGRESSIVE) ? 2 : 0)) + ";"; // 1: on you, +2: attacks on sight (v1.7.3)
+			.@e$[.@at] = .@g + "," + .@d[UMOB_CLASS] + "," + .@d[UMOB_X] + "," + .@d[UMOB_Y] + "," + ((.@d[UMOB_HP] * 100 + .@d[UMOB_MAXHP] - 1) / .@d[UMOB_MAXHP]) + "," + (.@aggro + ((.@d[UMOB_MODE] & MD_AGGRESSIVE) ? 2 : 0)) + ";"; // 1: on you, +2: attacks on sight (v1.8.0)
 			if (.@k < 60) .@k++;
 		}
 		freeloop(0);
-		.@head$ = "OK|" + .@map$ + "|" + .@px + "|" + .@py + "|" + (Weight * 100 / max(1, MaxWeight)) + "|"; // v1.7.3: weight %
+		.@head$ = "OK|" + .@map$ + "|" + .@px + "|" + .@py + "|" + (Weight * 100 / max(1, MaxWeight)) + "|"; // v1.8.0: weight %
 		goto L_Reply;
 	}
 
@@ -381,7 +381,7 @@ OnCmd:
 		goto L_Reply;
 	}
 
-	// v1.7.3: item buffs in the bag and how long their status has left (0 = not on you). Read-only.
+	// v1.8.0: item buffs in the bag and how long their status has left (0 = not on you). Read-only.
 	if (.@op$ == "itembuffs") {
 		getinventorylist;
 		.@k = 0;
@@ -411,7 +411,7 @@ OnCmd:
 		explode(.@w$, callsub(S_Wings), "|");
 		.@inf = atoi(.@w$[0]);
 		.@con = atoi(.@w$[1]);
-		// Your choice first (v1.7.3: the Infinite Flywing is no longer always first), then Infinite Flywing, Fly Wing, skill.
+		// Your choice first (v1.8.0: the Infinite Flywing is no longer always first), then Infinite Flywing, Fly Wing, skill.
 		.@how$ = "";
 		if (.@pref$ == "wing" && .@con > 0) .@how$ = "wing";
 		if (.@pref$ == "skill" && getskilllv(26) > 0 && Sp >= 10) .@how$ = "skill";
@@ -660,11 +660,11 @@ S_Has:
 
 // The status a buff skill puts on its caster, for "refresh when it runs out". -1: not tracked.
 S_BuffStatus:
-	// Generated (v1.7.3) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
+	// Generated (v1.8.0) from rAthena's skill_db Status field, every name checked against script_constants.hpp.
 	switch (getarg(0)) {
-	case 479: return SC_CP_WEAPON; // CR_FULLPROTECTION (all four; v1.7.3)
-	case 446: return SC_ASPDPOTION2; // AM_BERSERKPITCHER (v1.7.3)
-	case 412: return SC_READYSTORM; // TK_READYSTORM (v1.7.3: stances, kept switched on)
+	case 479: return SC_CP_WEAPON; // CR_FULLPROTECTION (all four; v1.8.0)
+	case 446: return SC_ASPDPOTION2; // AM_BERSERKPITCHER (v1.8.0)
+	case 412: return SC_READYSTORM; // TK_READYSTORM (v1.8.0: stances, kept switched on)
 	case 414: return SC_READYDOWN; // TK_READYDOWN
 	case 416: return SC_READYTURN; // TK_READYTURN
 	case 418: return SC_READYCOUNTER; // TK_READYCOUNTER
@@ -1048,7 +1048,7 @@ S_SelfSupport:
 	case 5419: return SC_TALISMAN_OF_WARRIOR; // SOA_TALISMAN_OF_WARRIOR
 	case 5420: return SC_TALISMAN_OF_MAGICIAN; // SOA_TALISMAN_OF_MAGICIAN
 	case 5423: return SC_TALISMAN_OF_FIVE_ELEMENTS; // SOA_TALISMAN_OF_FIVE_ELEMENTS
-	// v1.7.3: more support skills on yourself (generated from huntcraft-support-v1.7.3.json and S_BuffStatus)
+	// v1.8.0: more support skills on yourself (generated from huntcraft-support-v1.8.0.json and S_BuffStatus)
 	case 35: return -3; // AL_CURE (cure)
 	case 53: return -3; // TF_DETOXIFY (cure)
 	case 71: return -3; // PR_SLOWPOISON (cure)
@@ -1093,7 +1093,7 @@ S_SelfSupport:
 	}
 	return -1;
 
-// v1.7.3: heal skills, cast on you when HP is not full: Heal, Aid Potion, Highness Heal, Tuna Belly, Dilectio Heal.
+// v1.8.0: heal skills, cast on you when HP is not full: Heal, Aid Potion, Highness Heal, Tuna Belly, Dilectio Heal.
 S_SelfHeal:
 	switch (getarg(0)) {
 	case 28: return 1; // AL_HEAL
@@ -1104,7 +1104,7 @@ S_SelfHeal:
 	}
 	return 0;
 
-// v1.7.3: is there something for this cure skill to cure?
+// v1.8.0: is there something for this cure skill to cure?
 S_Afflicted:
 	switch (getarg(0)) {
 	case 35: return getstatus(SC_SILENCE, 0) + getstatus(SC_BLIND, 0) + getstatus(SC_CONFUSION, 0); // AL_CURE
